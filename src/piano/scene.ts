@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { createColourWorld } from './colourRoom';
+import { buildColourWorld, ColourWorld } from './colourRoom';
+import { cushionGeometry, CushionShape, pipingGeometry, pipingPath } from './cushion';
+import { CARRIERS, createDandelion, FLIGHT_BACK, FLIGHT_END } from './dandelion';
 import { createNameDots, GlyphKey, SIGNATURE } from './nameDots';
 import type { IntroDots } from './sand';
 
@@ -9,6 +11,8 @@ import type { IntroDots } from './sand';
    ────────────────────────────────────────────────────────────────────────── */
 
 export type PartId = 'about' | 'name' | 'work' | 'thoughts' | 'off' | 'socials';
+/* the links on the socials page, each with a mark that can come up on the metronome's weight */
+export type SocialKind = 'email' | 'linkedin' | 'github';
 export const PART_IDS: PartId[] = ['about', 'name', 'work', 'thoughts', 'off', 'socials'];
 
 export type ScreenPoint = { x: number; y: number; visible: boolean };
@@ -17,7 +21,10 @@ export type BookQuads = { left: number[]; right: number[] };
 /* a page mid-turn: both of its faces on screen (front = lying on the right, back = lying on the left), which one
    is showing, and how many page turns of the current flip have already landed */
 export type LeafQuads = { front: number[]; back: number[]; showBack: boolean };
+/* the page on screen (corners TL, TR, BR, BL), and its size once the camera has come to rest on it */
+export type SheetQuad = { quad: number[]; w: number; h: number };
 export type FrameInfo = {
+  sheet: SheetQuad | null;
   centre: ScreenPoint;
   moved: number;
   behind: Record<PartId, boolean>;
@@ -27,7 +34,7 @@ export type FrameInfo = {
   leaf: LeafQuads | null;
   flicks: number;
 };
-export type Pick = { part: PartId | null; midi: number | null; camera: boolean; book: boolean; lamp: boolean };
+export type Pick = { part: PartId | null; midi: number | null; camera: boolean; book: boolean; dandelion: boolean };
 
 /* a transcribed performance: notes as [onset s, offset s, midi, velocity], sustain pedal as [down s, up s],
    and the beat, as the times the metronome should land on */
@@ -52,19 +59,31 @@ export type PianoScene = {
      sand to settle into (sand.ts). endIntro lets the piano move again */
   playIntro: (onDots: (dots: IntroDots | null) => void) => void;
   endIntro: () => void;
+  /* start building the colour world in idle moments (call once the page has settled after arriving) */
+  prepareColour: () => void;
   /* a role on the work page is being pointed at: its string shivers (null lets it ring out) */
   setRole: (index: number | null) => void;
+  /* a link on the socials page is being pointed at: the pendulum settles and the link's mark comes up on its
+     weight (null lets it tick again) */
+  setSocial: (kind: SocialKind | null) => void;
   flyIntoLens: (onDone: () => void) => void;
   leaveLens: () => void;
   setHidden: (hidden: boolean) => void;
-  /* the house lamp's cord: flicker, then the room in colour spreads out from the lamp (or shrinks back into it).
+  /* blow the dandelion: its seeds go off on a gust and the meadow in colour blooms open round them (or, blowing
+     the bare stalk, the seeds fly home and the blooms shrink back into them).
      onTurn fires when the page around the piano should turn over too */
-  pullLamp: (onTurn: (colour: boolean) => void) => void;
+  blowDandelion: (onTurn: (colour: boolean) => void) => void;
   /* the notebook on the bench: lean in and open it, turn its pages, close it again */
   openBook: (onOpen: () => void) => void;
   closeBook: (onClosed?: () => void) => void;
   turnPage: (dir: 1 | -1, flicks: number, onDone?: () => void) => void;
   resetBook: () => void;
+  /* a thought, read off the music desk's left-hand page: the stage light closes in on the page and the camera comes
+     square on to it, the page filling the screen; closeSheet goes back to the desk (the light opening up again),
+     resetSheet just forgets it (when the section's left altogether) */
+  openSheet: (onOpen: () => void) => void;
+  closeSheet: (onClosed?: () => void) => void;
+  resetSheet: () => void;
   flyTo: (part: PartId | null, onDone?: () => void) => void;
   dispose: () => void;
 };
@@ -196,6 +215,62 @@ const sheetTexture = (title: string) => {
   return tex;
 };
 
+/* the metronome's tempo scale, 40 at the top down to 208, for the back of its hollow. TEMPO_AT is how far down the
+   strip a marking sits (0..1), so the pendulum's weight can be set against it */
+const TEMPI = [40, 50, 60, 72, 84, 96, 108, 120, 132, 144, 160, 176, 192, 208];
+const TEMPO_AT = (bpm: number) => (40 + TEMPI.indexOf(bpm) * 32) / 512;
+const scaleTexture = () => {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 512;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#efe6cf';
+  g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = '#2a2420';
+  g.font = '500 15px Georgia, serif';
+  g.textAlign = 'right';
+  TEMPI.forEach((m) => {
+    const y = TEMPO_AT(m) * 512;
+    g.fillRect(86, y - 1, 26, 2);
+    g.fillText(String(m), 78, y + 5);
+  });
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+};
+
+/* the marks for the socials links, stamped dark on the face of the metronome's weight: square, 24 units across
+   (the paths are the usual GitHub and LinkedIn marks). They're solid shapes with their details cut out, since on
+   the weight they're only a dozen dots across */
+const SOCIAL_MARKS: Record<SocialKind, (g: CanvasRenderingContext2D) => void> = {
+  email: (g) => g.fill(new Path2D('M21 3.5H3a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2v-13a2 2 0 0 0-2-2zm0 4.6-9 5.6-9-5.6V5.9l9 5.6 9-5.6z'), 'evenodd'),
+  linkedin: (g) =>
+    g.fill(
+      new Path2D(
+        'M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.85 1.637-1.748 3.37-1.748 3.601 0 4.267 2.37 4.267 4.892v6.293zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z',
+      ),
+    ),
+  github: (g) =>
+    g.fill(
+      new Path2D(
+        'M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12',
+      ),
+    ),
+};
+const socialTexture = (kind: SocialKind) => {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  g.scale(128 / 24, 128 / 24);
+  g.fillStyle = '#fff';
+  SOCIAL_MARKS[kind](g);
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = 4;
+  return tex;
+};
+
 /* the score on a page (0.2 × 0.27, centred on its origin), as geometry. Staff lines, bar lines and stems are lines,
    which always come out exactly one dither dot wide, so the staves read as rows of music from across the room
    and as clean engraving up close. Note heads are small dark ovals on the lines and spaces */
@@ -265,10 +340,14 @@ uniform float focusStrength;
 uniform float aspect;
 uniform float quiet;
 uniform float quietAxis;
+uniform float spot;
+uniform vec2 spotQuad[4];
 uniform float flick;
 uniform sampler2D tColour;
 uniform float wave;
-uniform vec2 origin;
+uniform vec3 bloomHead[24];
+uniform vec4 bloomTail[24];
+uniform float bloomTime;
 uniform vec2 lowRes;
 uniform vec2 outRes;
 uniform float grainSeed;
@@ -279,6 +358,21 @@ float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.545
 float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
 float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
 float bayer8(vec2 a) { return bayer4(0.5 * a) * 0.25 + bayer2(a); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// how far inside the edge from a to b p is, going clockwise round a shape (negative: outside)
+float inside(vec2 p, vec2 a, vec2 b) {
+  vec2 e = b - a;
+  return dot(p - a, normalize(vec2(e.y, -e.x)));
+}
+float seg(vec2 p, vec2 a, vec2 b) {
+  vec2 ab = b - a;
+  return length(p - a - ab * clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0));
+}
 void main() {
   // one dot per cell of the low-res stage, however many screen pixels the canvas has right now
   vec2 cell = floor(gl_FragCoord.xy * lowRes / outRes);
@@ -295,22 +389,55 @@ void main() {
   // and keep the reading side calm while a panel is open
   float panelSide = quietAxis < 0.5 ? smoothstep(0.47, 0.57, uv.x) : smoothstep(0.56, 0.48, uv.y);
   l *= vignette * mix(1.0 - focusStrength, 1.0, inFocus) * (1.0 - quiet * panelSide);
+  // the stage light closing in on one thing (a thought's page on the music desk), cut to its shape as it is on
+  // screen, so everything round it falls dark (the next page over included). It stops a couple of dots inside the
+  // edge: a dot straddling the edge would otherwise peek out from under the written page laid over it
+  vec2 sp = uv * vec2(aspect, 1.0);
+  float inPage = min(
+    min(inside(sp, spotQuad[0], spotQuad[1]), inside(sp, spotQuad[1], spotQuad[2])),
+    min(inside(sp, spotQuad[2], spotQuad[3]), inside(sp, spotQuad[3], spotQuad[0]))
+  );
+  float inSpot = smoothstep(0.003, 0.006, inPage);
+  l *= mix(1.0, inSpot, spot);
   l = smoothstep(0.13, 0.9, l) * exposure * flick;
   float t = bayer8(cell) + 0.5 / 64.0;
-  // the house lights: a front of colour spreads from the lamp, light spilling just ahead of it, and its edge
-  // eats the dither a dot at a time
-  float r = length((uv - origin) * vec2(aspect, 1.0));
-  float R = wave * (aspect + 1.4);
-  float ahead = r - R;
-  if (wave > 0.0 && wave < 1.0 && ahead > 0.0) l += 0.7 * (1.0 - smoothstep(0.0, 0.3, ahead));
+  // the meadow comes in behind the seeds: each one blown off the dandelion paints a slim, ragged streak of colour
+  // along the way it's just flown, and the colour seeps out from the streaks into the dark a dot at a time, like
+  // ink spreading through water, until it's reached every corner. Called home, it seeps back into the streaks and
+  // they shrink back into the seeds
+  float inside = 0.0;
+  if (wave > 0.0) {
+    vec2 asp = vec2(aspect, 1.0);
+    vec2 a = uv * asp;
+    float n = 0.65 * vnoise(a * 7.0 + vec2(bloomTime * 0.35, 0.0)) + 0.35 * vnoise(a * 17.0 - vec2(0.0, bloomTime * 0.25));
+    float glow = 0.0;
+    float near = 9.0; // how far it is to the nearest streak's edge
+    for (int i = 0; i < 24; i++) {
+      vec3 b = bloomHead[i];
+      if (b.z <= 0.0) continue;
+      vec4 tl = bloomTail[i];
+      float dist = min(seg(a, b.xy * asp, tl.xy * asp), seg(a, tl.xy * asp, tl.zw * asp));
+      float edge = b.z * (0.75 + 0.5 * n);
+      near = min(near, dist - edge);
+      inside = max(inside, clamp((edge - dist) / (0.012 + 0.08 * b.z), 0.0, 1.0));
+      glow = max(glow, 1.0 - smoothstep(0.0, 0.012 + 0.12 * b.z, dist - edge));
+    }
+    // the seeping: a soft band of colour dots spreading out from the streaks, ragged with the noise, that keeps on
+    // travelling (slowing as it goes) until it's pushed the dark right out of the far corners. Nothing's left to
+    // dissolve at the end, so it never snaps; the last line only makes sure of the very last dots
+    float front = 0.8 * pow(wave, 1.7) * (0.85 + 0.3 * n);
+    inside = max(inside, clamp((front - near) / (0.06 + 0.28 * wave), 0.0, 1.0));
+    inside = max(inside, smoothstep(0.995, 1.0, wave));
+    if (wave < 1.0) l += 0.35 * glow * (1.0 - inside);
+  }
   vec3 stage = l > t ? light : dark;
-  float inside = clamp((R - r) / 0.18, 0.0, 1.0);
   if (inside > t) {
     // filmic: highlights roll off instead of clipping, the way a photograph of a lit room would
     vec3 col = aces(max(texture2D(tColour, vUv).rgb, 0.0) * colourExposure);
     col = pow(col, vec3(1.0 / 2.2));
     float vig = 1.0 - smoothstep(0.55, 1.45, length((vUv - 0.5) * 2.0 * vec2(1.0, 0.9)));
     col *= mix(0.78, 1.0, vig);
+    col *= mix(1.0, 0.1 + 0.9 * inSpot, spot);
     // and a whisper of film grain, moving
     col += (hash(gl_FragCoord.xy + grainSeed) - 0.5) * 0.028;
     gl_FragColor = vec4(col, 1.0);
@@ -354,10 +481,14 @@ export const createPianoScene = (
       aspect: { value: 1 },
       quiet: { value: 0 },
       quietAxis: { value: 0 },
+      spot: { value: 0 },
+      spotQuad: { value: [new THREE.Vector2(-9, 9), new THREE.Vector2(9, 9), new THREE.Vector2(9, -9), new THREE.Vector2(-9, -9)] },
       flick: { value: 1 },
       tColour: { value: null },
       wave: { value: 0 },
-      origin: { value: new THREE.Vector2(0.5, 1) },
+      bloomHead: { value: Array.from({ length: CARRIERS }, () => new THREE.Vector3()) },
+      bloomTail: { value: Array.from({ length: CARRIERS }, () => new THREE.Vector4()) },
+      bloomTime: { value: 0 },
       lowRes: { value: new THREE.Vector2(4, 4) },
       outRes: { value: new THREE.Vector2(4, 4) },
       grainSeed: { value: 0 },
@@ -400,7 +531,8 @@ export const createPianoScene = (
   const plateMat = new THREE.MeshPhongMaterial({ color: 0x4a3f2c, specular: 0x554422, shininess: 25 });
   const boardMat = new THREE.MeshLambertMaterial({ color: 0x3a3023 });
   const brass = new THREE.MeshPhongMaterial({ color: 0xcbb37b, specular: 0xffffff, shininess: 70 });
-  const walnut = new THREE.MeshPhongMaterial({ color: 0x5a4330, specular: 0x333333, shininess: 30 });
+  /* the metronome's case: drawn light, so its dark hollow and the scale inside read against it */
+  const walnut = new THREE.MeshPhongMaterial({ color: 0xa08262, specular: 0x333333, shininess: 30 });
   const paper = new THREE.MeshLambertMaterial({ color: 0xf2efe6 });
   const silver = new THREE.MeshPhongMaterial({ color: 0xc8c8c8, specular: 0xffffff, shininess: 60 });
   const lightLine = new THREE.LineBasicMaterial({ color: 0xd9d5cc });
@@ -446,7 +578,10 @@ export const createPianoScene = (
 
   /* case: a hollow shell, with a floor */
   const shell = outline();
-  shell.holes.push(new THREE.Path(inset(0.035)));
+  /* a hole has to run the other way round from its outline: ExtrudeGeometry only sorts that out when it flips the
+     outline itself, and this one's already clockwise. Wound the same way, the inner walls face into the wood and
+     vanish from inside the case */
+  shell.holes.push(new THREE.Path(inset(0.035).reverse()));
   const caseMesh = mesh(extrude(shell, 0.3), lacquer, { edges: 'light', threshold: 40 });
   caseMesh.position.y = 0.645;
   caseMesh.userData.colourGeo = extrudeSoft(shell, 0.3, 0.008);
@@ -469,7 +604,7 @@ export const createPianoScene = (
     [-0.32, 1.45, 0.06],
   ] as [number, number, number][]).forEach(([u, v, r]) => {
     const hole = new THREE.Path();
-    hole.absarc(u, v, r, 0, Math.PI * 2, true);
+    hole.absarc(u, v, r, 0, Math.PI * 2, false); // anticlockwise, against the outline (see the case)
     plateShape.holes.push(hole);
   });
   const plate = mesh(extrude(plateShape, 0.025), plateMat, { part: 'work', edges: 'dark', threshold: 50 });
@@ -691,7 +826,14 @@ export const createPianoScene = (
   const nameTex = new THREE.CanvasTexture(nameCanvas);
   nameTex.colorSpace = THREE.SRGBColorSpace;
   nameTex.anisotropy = 4;
-  const nameDots = createNameDots(nameCanvas, window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  /* and, for the room in colour, the same name as smooth lettering cut into the lid, twice as fine */
+  const nameFine = document.createElement('canvas');
+  nameFine.width = nameCanvas.width * 2;
+  nameFine.height = nameCanvas.height * 2;
+  const nameFineTex = new THREE.CanvasTexture(nameFine);
+  nameFineTex.colorSpace = THREE.SRGBColorSpace;
+  nameFineTex.anisotropy = 8;
+  const nameDots = createNameDots(nameCanvas, window.matchMedia('(prefers-reduced-motion: reduce)').matches, nameFine);
   nameTex.needsUpdate = true;
   document.fonts
     ?.load(`200px "${SIGNATURE}"`)
@@ -706,6 +848,7 @@ export const createPianoScene = (
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
+  nameMat.userData.colourMap = nameFineTex; // the colour room letters the name from this instead
   const NAME_SPOT = { x: 0.52, z: -0.9 };
   ([
     [-0.003, Math.PI / 2, Math.PI / 2],
@@ -740,58 +883,293 @@ export const createPianoScene = (
   };
   setLid(LID_OPEN);
 
-  /* the metronome, ticking at 96 — "what's next" */
+  /* the metronome, ticking at 96 — "what's next". A wooden pyramid with its front cover off: hollowed out between a
+     solid foot and the cap, a tempo scale down the back of the hollow, and the pendulum swinging just proud of the
+     opening with its weight set at 96. A winding key on the right */
   const metronome = new THREE.Group();
   metronome.position.set(-0.58, 0.945, -0.13);
-  const metBody = mesh(new THREE.CylinderGeometry(0.022, 0.07, 0.23, 4), walnut, { part: 'socials', edges: 'dark', threshold: 20 });
-  metBody.rotation.y = Math.PI / 4;
-  metBody.position.y = 0.115;
-  metronome.add(metBody);
+  metronome.rotation.y = 0.3; // turned a little toward the room, so the open front shows
+  /* the case from y0 to y1, half-widths wb→wt and half-depths db→dt; the hollow runs from yo to yt, walls t thick */
+  const MET = { y0: 0.014, y1: 0.232, wb: 0.05, wt: 0.017, db: 0.046, dt: 0.015, yo: 0.062, yt: 0.205, t: 0.0065 };
+  const metW = (y: number) => MET.wb + ((MET.wt - MET.wb) * (y - MET.y0)) / (MET.y1 - MET.y0);
+  const metD = (y: number) => MET.db + ((MET.dt - MET.db) * (y - MET.y0)) / (MET.y1 - MET.y0);
+  const lean = Math.atan2(MET.db - MET.dt, MET.y1 - MET.y0); // how far the front and back faces lean in
+  /* a point on the case: side sx and face sz (±1), drawn in from the sides by `inX` and from front/back by `inZ` */
+  const metPt = (sx: number, y: number, inX: number, sz: number, inZ = 0) => V(sx * (metW(y) - inX), y, sz * (metD(y) - inZ));
+  /* flat-shaded convex polygons, each wound to face along `out`; wood grain runs up every face */
+  const faceted = (faces: [THREE.Vector3[], THREE.Vector3][]) => {
+    const pos: number[] = [];
+    const uv: number[] = [];
+    faces.forEach(([pts, out]) => {
+      const n = new THREE.Vector3();
+      pts.forEach((a, i) => {
+        const b = pts[(i + 1) % pts.length];
+        n.x += (a.y - b.y) * (a.z + b.z);
+        n.y += (a.z - b.z) * (a.x + b.x);
+        n.z += (a.x - b.x) * (a.y + b.y);
+      });
+      const p = n.dot(out) < 0 ? [...pts].reverse() : pts;
+      const sideways = Math.abs(out.x) > Math.abs(out.z);
+      for (let i = 1; i < p.length - 1; i += 1) {
+        [p[0], p[i], p[i + 1]].forEach((v) => {
+          pos.push(v.x, v.y, v.z);
+          uv.push((sideways ? v.z : v.x) / 0.1 + 0.5, v.y / 0.24);
+        });
+      }
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.computeVertexNormals();
+    return g;
+  };
+  {
+    const { y0, y1, yo, yt, t } = MET;
+    const [up, down, front, back] = [V(0, 1, 0), V(0, -1, 0), V(0, 0, 1), V(0, 0, -1)];
+    const caseFaces: [THREE.Vector3[], THREE.Vector3][] = [
+      [[metPt(-1, y0, 0, -1), metPt(1, y0, 0, -1), metPt(1, y0, 0, 1), metPt(-1, y0, 0, 1)], down],
+      [[metPt(-1, y1, 0, -1), metPt(1, y1, 0, -1), metPt(1, y1, 0, 1), metPt(-1, y1, 0, 1)], up],
+      [[metPt(-1, y0, 0, -1), metPt(1, y0, 0, -1), metPt(1, y1, 0, -1), metPt(-1, y1, 0, -1)], back],
+      ...[-1, 1].map((s): [THREE.Vector3[], THREE.Vector3] => [
+        [metPt(s, y0, 0, -1), metPt(s, y0, 0, 1), metPt(s, y1, 0, 1), metPt(s, y1, 0, -1)],
+        V(s, 0, 0),
+      ]),
+      /* the front: the foot below the opening, the head above it, and the two side walls' edges between */
+      [[metPt(-1, y0, 0, 1), metPt(1, y0, 0, 1), metPt(1, yo, 0, 1), metPt(1, yo, t, 1), metPt(-1, yo, t, 1), metPt(-1, yo, 0, 1)], front],
+      [[metPt(-1, y1, 0, 1), metPt(-1, yt, 0, 1), metPt(-1, yt, t, 1), metPt(1, yt, t, 1), metPt(1, yt, 0, 1), metPt(1, y1, 0, 1)], front],
+      ...[-1, 1].map((s): [THREE.Vector3[], THREE.Vector3] => [
+        [metPt(s, yo, 0, 1), metPt(s, yo, t, 1), metPt(s, yt, t, 1), metPt(s, yt, 0, 1)],
+        front,
+      ]),
+    ];
+    /* the hollow's faces look inward */
+    const hollowFaces: [THREE.Vector3[], THREE.Vector3][] = [
+      [[metPt(-1, yo, t, -1, t), metPt(1, yo, t, -1, t), metPt(1, yo, t, 1), metPt(-1, yo, t, 1)], up],
+      [[metPt(-1, yt, t, -1, t), metPt(1, yt, t, -1, t), metPt(1, yt, t, 1), metPt(-1, yt, t, 1)], down],
+      [[metPt(-1, yo, t, -1, t), metPt(1, yo, t, -1, t), metPt(1, yt, t, -1, t), metPt(-1, yt, t, -1, t)], front],
+      ...[-1, 1].map((s): [THREE.Vector3[], THREE.Vector3] => [
+        [metPt(s, yo, t, -1, t), metPt(s, yo, t, 1), metPt(s, yt, t, 1), metPt(s, yt, t, -1, t)],
+        V(-s, 0, 0),
+      ]),
+    ];
+    const hollowWood = new THREE.MeshPhongMaterial({ color: 0x241a13, specular: 0x111111, shininess: 10 });
+    hollowWood.polygonOffset = true;
+    hollowWood.polygonOffsetFactor = 1;
+    hollowWood.polygonOffsetUnits = 1;
+    const metCase = mesh(faceted(caseFaces), walnut, { part: 'socials', edges: 'dark', threshold: 20 });
+    const hollow = mesh(faceted(hollowFaces), hollowWood, { part: 'socials' });
+    const foot = mesh(new THREE.BoxGeometry(0.114, y0, 0.108), walnut, { part: 'socials', edges: 'dark' });
+    foot.position.y = y0 / 2;
+    const cap = mesh(new THREE.BoxGeometry(0.042, 0.006, 0.038), walnut, { part: 'socials', edges: 'dark' });
+    cap.position.y = y1 + 0.003;
+    metronome.add(metCase, hollow, foot, cap);
+    /* the scale, flat on the back wall of the hollow */
+    const sTop = yt - 0.01;
+    const sBottom = yo + 0.012;
+    const sMid = (sTop + sBottom) / 2;
+    const scale = mesh(
+      new THREE.PlaneGeometry(0.02, (sTop - sBottom) / Math.cos(lean)),
+      new THREE.MeshLambertMaterial({ map: scaleTexture() }),
+      { part: 'socials', shadow: false },
+    );
+    scale.position.set(0, sMid, -(metD(sMid) - t) + 0.0006);
+    scale.rotation.x = lean;
+    metronome.add(scale);
+    /* the winding key */
+    const keyY = 0.036;
+    const keyShaft = mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.01, 10), brass, { part: 'socials' });
+    keyShaft.rotation.z = Math.PI / 2;
+    keyShaft.position.set(metW(keyY) + 0.004, keyY, 0);
+    const keyWing = mesh(new THREE.BoxGeometry(0.0025, 0.014, 0.02), brass, { part: 'socials', edges: 'dark' });
+    keyWing.position.set(metW(keyY) + 0.0095, keyY, 0);
+    metronome.add(keyShaft, keyWing);
+  }
+  /* the pendulum pivots just above the foot, a few millimetres in front of the opening and leaning back with the
+     case, so at the ends of its swing the rod passes over the side walls rather than through them */
+  const PIVOT_Y = MET.yo + 0.008;
   const rodTilt = new THREE.Group();
-  rodTilt.position.set(0, 0.03, 0.053);
-  rodTilt.rotation.x = -0.18;
+  rodTilt.position.set(0, PIVOT_Y, metD(PIVOT_Y) + 0.004);
+  rodTilt.rotation.x = -lean;
   const swing = new THREE.Group();
   rodTilt.add(swing);
-  const rod = mesh(new THREE.BoxGeometry(0.005, 0.19, 0.004), brass, { part: 'socials' });
-  rod.position.y = 0.095;
-  const weight = mesh(new THREE.BoxGeometry(0.026, 0.02, 0.012), brass, { part: 'socials' });
-  weight.position.y = 0.13;
+  const rod = mesh(new THREE.BoxGeometry(0.0035, 0.154, 0.0025), brass, { part: 'socials' });
+  rod.position.y = 0.073;
+  /* a dark band just behind the rod, a little wider than it, so where the rod crosses the light scale it keeps a dark
+     edge either side instead of melting into it (over the dark hollow it simply disappears). Stage only */
+  const rodShade = new THREE.Mesh(new THREE.BoxGeometry(0.0085, 0.154, 0.0006), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+  rodShade.position.set(0, 0.073, -0.0018);
+  rodShade.userData.stageOnly = true;
+  swing.add(rodShade);
+  /* a squat brass weight, its top edge against 96 on the scale behind: a square frustum, `top` and `bottom` to its
+     corners, `h` tall, half as deep as it is wide, standing a little proud of the rod */
+  const WEIGHT = { top: 0.0128, bottom: 0.018, h: 0.02, z: 0.0045 };
+  const weightGeo = new THREE.CylinderGeometry(WEIGHT.top, WEIGHT.bottom, WEIGHT.h, 4).rotateY(Math.PI / 4).scale(1, 1, 0.5);
+  const weight = mesh(weightGeo, brass, { part: 'socials', edges: 'dark', threshold: 20 });
+  const at96 = MET.yt - 0.01 - TEMPO_AT(96) * (MET.yt - MET.yo - 0.022);
+  weight.position.set(0, (at96 - PIVOT_Y) / Math.cos(lean) - WEIGHT.h / 2, WEIGHT.z);
   swing.add(rod, weight);
+  /* the socials' marks on the weight's front face, which leans back a little as the weight narrows upward; each
+     waits unseen until its link is pointed at, then comes up through the dots */
+  const faceZ = (y: number) =>
+    ((WEIGHT.bottom + ((WEIGHT.top - WEIGHT.bottom) * (y + WEIGHT.h / 2)) / WEIGHT.h) / Math.SQRT2) * 0.5;
+  const MARK = WEIGHT.h * 0.8;
+  const marks = (['email', 'linkedin', 'github'] as SocialKind[]).map((kind) => {
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0x1a191c,
+      alphaMap: socialTexture(kind),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(MARK, MARK), mat);
+    m.position.set(0, 0, faceZ(0) + 0.0003);
+    m.rotation.x = -Math.atan2(faceZ(-WEIGHT.h / 2) - faceZ(WEIGHT.h / 2), WEIGHT.h);
+    m.castShadow = false;
+    m.visible = false;
+    m.userData.colourToo = true;
+    weight.add(m);
+    return { kind, m, mat, amt: 0 };
+  });
+  let socialHot: SocialKind | null = null;
+  let pendulumRest = 0; // 0 = ticking, 1 = settled at the centre while a mark is up
+  const hub = mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.004, 14), brass, { part: 'socials' });
+  hub.rotation.x = Math.PI / 2;
+  hub.position.z = 0.003;
+  rodTilt.add(hub);
   metronome.add(rodTilt);
   piano.add(metronome);
 
-  /* the bench, a camera, a stack of music — "off the keys" */
+  /* the bench, a camera, a stack of music — "off the keys". An adjustable concert bench: a thick stitched cushion,
+     the height mechanism in the shadow under it, a winding knob at each end, and a lacquered frame on tapered legs.
+     The cushion's top stays at 0.535 so the camera and the notebook still sit on it */
   const bench = new THREE.Group();
   bench.position.set(0, 0, 0.66);
-  const seat = mesh(new THREE.BoxGeometry(0.78, 0.07, 0.36), lacquer, { part: 'off', edges: 'light' });
-  seat.position.y = 0.5;
+  /* a soft sheen, so the light rolls round the cushion's edges and shows how plump it is */
+  const upholstery = new THREE.MeshPhongMaterial({ color: 0x222125, specular: 0x5c5c5c, shininess: 14 });
+  /* a plump box cushion: rolled edges, sides bowed out a little, the top puffing up to a flat middle where the
+     camera and the notebook rest, and piping along the top and bottom seams */
+  const CUSHION: CushionShape = {
+    w: 0.78,
+    h: 0.085,
+    d: 0.36,
+    corner: 0.035,
+    rollTop: 0.024,
+    rollBottom: 0.008,
+    bulge: 0.004,
+    crown: 0.007,
+    puff: 0.05,
+    piping: 0.0038,
+  };
+  const seat = mesh(cushionGeometry(CUSHION), upholstery, { part: 'off' });
+  seat.position.y = 0.4925;
+  (['top', 'bottom'] as const).forEach((edge) => {
+    seat.add(mesh(pipingGeometry(CUSHION, edge), upholstery, { part: 'off' }));
+    /* on stage, a light line along the outside of each cord stands in for the box's old edges */
+    const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pipingPath(CUSHION, edge, 0.0006)), lightLine);
+    line.position.y = edge === 'top' ? 0.0004 : -0.0004;
+    seat.add(line);
+  });
   bench.add(seat);
+  const mechanism = mesh(new THREE.BoxGeometry(0.58, 0.04, 0.22), ebony, { part: 'off' });
+  mechanism.position.y = 0.43;
+  bench.add(mechanism);
+  const benchFrame = mesh(new THREE.BoxGeometry(0.7, 0.07, 0.3), lacquer, { part: 'off', edges: 'light' });
+  benchFrame.position.y = 0.375;
+  bench.add(benchFrame);
+  [-1, 1].forEach((side) => {
+    const shaft = mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.016, 10), silver, { part: 'off' });
+    shaft.rotation.z = Math.PI / 2;
+    shaft.position.set(side * 0.358, 0.375, 0);
+    const knob = mesh(new THREE.CylinderGeometry(0.027, 0.027, 0.022, 20), ebony, { part: 'off', edges: 'light', threshold: 40 });
+    knob.rotation.z = Math.PI / 2;
+    knob.position.set(side * 0.377, 0.375, 0);
+    bench.add(shaft, knob);
+  });
+  /* square legs that narrow toward the floor; the colour room keeps the taper rather than rounding a plain box */
+  const benchLegGeo = new THREE.BoxGeometry(0.048, 0.34, 0.048);
+  const benchLegPos = benchLegGeo.attributes.position;
+  for (let i = 0; i < benchLegPos.count; i += 1) {
+    if (benchLegPos.getY(i) < 0) benchLegPos.setXYZ(i, benchLegPos.getX(i) * 0.75, benchLegPos.getY(i), benchLegPos.getZ(i) * 0.75);
+  }
+  benchLegGeo.computeVertexNormals();
   ([
-    [-0.34, -0.14],
-    [0.34, -0.14],
-    [-0.34, 0.14],
-    [0.34, 0.14],
+    [-0.32, -0.12],
+    [0.32, -0.12],
+    [-0.32, 0.12],
+    [0.32, 0.12],
   ] as [number, number][]).forEach(([x, z]) => {
-    const leg = mesh(new THREE.BoxGeometry(0.045, 0.465, 0.045), lacquer, { part: 'off', edges: 'light' });
-    leg.position.set(x, 0.233, z);
+    const leg = mesh(benchLegGeo, lacquer, { part: 'off', edges: 'light' });
+    leg.position.set(x, 0.17, z);
+    leg.userData.colourGeo = benchLegGeo;
     bench.add(leg);
   });
   const cam = new THREE.Group();
   cam.position.set(0.2, 0.573, -0.04);
   cam.rotation.y = 0.45;
-  const camBody = mesh(new THREE.BoxGeometry(0.13, 0.072, 0.05), ebony, { part: 'off', edges: 'light' });
-  const camTop = mesh(new THREE.BoxGeometry(0.13, 0.014, 0.05), silver, { part: 'off' });
-  camTop.position.y = 0.043;
-  const lens = mesh(new THREE.CylinderGeometry(0.025, 0.027, 0.045, 18), silver, { part: 'off', edges: 'dark', threshold: 40 });
-  lens.rotation.x = Math.PI / 2;
-  lens.position.z = 0.045;
+  /* a rangefinder, built to the same plan as the colour room's: a leatherette body between chrome top and bottom
+     plates, the finder windows, a stepped lens with knurled rings and a hood over the glass, and the dials, release
+     and lever on top. In two colours the detail comes from bright chrome against black and from edge lines; the
+     knurling is the lines drawn between the facets of a ring */
+  const camParts: THREE.Mesh[] = [];
+  const rf = new THREE.Group();
+  rf.position.y = 0.004;
+  cam.add(rf);
+  const camAdd = (m: THREE.Mesh, x: number, y: number, z: number, parent: THREE.Object3D = rf) => {
+    m.position.set(x, y, z);
+    parent.add(m);
+    camParts.push(m);
+    return m;
+  };
+  const leatherette = new THREE.MeshPhongMaterial({ color: 0x141416, specular: 0x262626, shininess: 10 });
+  const camGlass = new THREE.MeshPhongMaterial({ color: 0x06080a, specular: 0xffffff, shininess: 140 });
+  const hoodMat = new THREE.MeshPhongMaterial({ color: 0x0c0c0d, specular: 0x777777, shininess: 80, side: THREE.DoubleSide });
+  camAdd(mesh(new THREE.BoxGeometry(0.13, 0.058, 0.04), leatherette, { part: 'off', edges: 'light' }), 0, -0.004, 0);
+  camAdd(mesh(new THREE.BoxGeometry(0.133, 0.022, 0.043), silver, { part: 'off', edges: 'dark' }), 0, 0.034, 0);
+  camAdd(mesh(new THREE.BoxGeometry(0.133, 0.011, 0.043), silver, { part: 'off', edges: 'dark' }), 0, -0.035, 0);
+  /* rangefinder and viewfinder windows, and the bright frame-line window between them */
+  camAdd(mesh(new THREE.BoxGeometry(0.02, 0.012, 0.004), camGlass, { part: 'off', edges: 'dark' }), -0.045, 0.034, 0.0215);
+  camAdd(mesh(new THREE.BoxGeometry(0.016, 0.012, 0.004), camGlass, { part: 'off', edges: 'dark' }), 0.044, 0.034, 0.0215);
+  camAdd(mesh(new THREE.BoxGeometry(0.012, 0.008, 0.003), paper, { part: 'off', edges: 'dark' }), 0.024, 0.034, 0.0215);
+  /* the lens, front to back along its axis: mount, barrel, knurled focus ring with its tab, aperture scale,
+     knurled aperture ring, and an open hood with the glass sitting back inside it */
+  const lensG = new THREE.Group();
+  lensG.rotation.x = Math.PI / 2;
+  lensG.position.set(0, -0.002, 0.02);
+  rf.add(lensG);
+  const ring = (r0: number, r1: number, h: number, y: number, mat: THREE.Material, edges: 'light' | 'dark', ridges = 0) =>
+    camAdd(mesh(new THREE.CylinderGeometry(r0, r1, h, ridges || 32), mat, { part: 'off', edges, threshold: ridges ? 10 : 40 }), 0, y, 0, lensG);
+  ring(0.027, 0.027, 0.006, 0.003, silver, 'dark');
+  ring(0.024, 0.024, 0.012, 0.012, ebony, 'light');
+  ring(0.0255, 0.0255, 0.009, 0.0225, ebony, 'light', 16);
+  ring(0.023, 0.023, 0.006, 0.03, silver, 'dark');
+  ring(0.024, 0.024, 0.008, 0.037, ebony, 'light', 16);
+  camAdd(mesh(new THREE.CylinderGeometry(0.026, 0.022, 0.014, 32, 1, true), hoodMat, { part: 'off', edges: 'light', threshold: 40 }), 0, 0.048, 0, lensG);
+  camAdd(mesh(new THREE.BoxGeometry(0.008, 0.005, 0.012), silver, { part: 'off', edges: 'dark' }), 0, 0.022, -0.026, lensG);
+  const glass = camAdd(mesh(new THREE.SphereGeometry(0.03, 32, 10, 0, Math.PI * 2, 0, 0.8), camGlass, { part: 'off' }), 0, 0.0325, 0, lensG);
+  glass.scale.y = 0.5;
+  /* on top: shutter-speed dial, the release in its collar, the film advance lever, the rewind knob, the accessory shoe */
+  camAdd(mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.007, 18), silver, { part: 'off', edges: 'dark', threshold: 10 }), 0.033, 0.0485, -0.004);
+  camAdd(mesh(new THREE.CylinderGeometry(0.0045, 0.0055, 0.006, 20), silver, { part: 'off', edges: 'dark', threshold: 40 }), 0.051, 0.048, 0.008);
+  camAdd(mesh(new THREE.CylinderGeometry(0.0025, 0.0025, 0.004, 12), ebony, { part: 'off' }), 0.051, 0.0525, 0.008);
+  const lever = camAdd(mesh(new THREE.BoxGeometry(0.03, 0.003, 0.008), silver, { part: 'off', edges: 'dark' }), 0.05, 0.0485, -0.014);
+  lever.rotation.y = 0.5;
+  camAdd(mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.01, 16), silver, { part: 'off', edges: 'dark', threshold: 10 }), -0.046, 0.05, -0.004);
+  camAdd(mesh(new THREE.BoxGeometry(0.02, 0.004, 0.018), silver, { part: 'off', edges: 'dark' }), -0.008, 0.047, -0.002);
+  /* strap lugs */
+  [-1, 1].forEach((s) => {
+    const lug = camAdd(mesh(new THREE.TorusGeometry(0.004, 0.0013, 8, 16), silver, { part: 'off' }), s * 0.0675, 0.026, 0);
+    lug.rotation.y = Math.PI / 2;
+  });
   /* a little light on top that blinks while you're looking at the bench: the camera still works */
-  const tally = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.006, 0.012), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  tally.position.set(0.045, 0.053, 0.012);
+  const tally = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.006, 0.008), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  tally.position.set(0.012, 0.052, 0.012);
   tally.visible = false;
-  cam.add(camBody, camTop, lens, tally);
-  [camBody, camTop, lens].forEach((m) => (m.userData.stageOnly = true));
-  [camBody, camTop, lens, tally].forEach((m) => (m.userData.camera = true));
+  cam.add(tally);
+  camParts.forEach((m) => {
+    m.userData.stageOnly = true;
+    m.userData.camera = true;
+  });
+  tally.userData.camera = true;
   tally.userData.part = 'off';
   pickables.push(tally);
   bench.add(cam);
@@ -810,6 +1188,44 @@ export const createPianoScene = (
   leftBlock.position.set(0.002 + BOOK.pw / 2, BOOK.t / 2, 0);
   const frontCover = mesh(new THREE.BoxGeometry(BOOK.w, BOOK.c, BOOK.d), coverMat, { part: 'off', edges: 'light' });
   frontCover.position.set(BOOK.w / 2, BOOK.t + BOOK.c / 2, 0);
+  /* an EPFL notebook: the wordmark printed on the front cover, painted from the logo's own outlines (in a
+     182.4 × 53 box). It's light on the dark cloth on stage, so it reads crisply in the dots, and the colour
+     pass prints it in EPFL red. It rides on the cover, so it ends up face down on the bench when the book's open */
+  const EPFL_LOGO = [
+    'M0 21.6H11.43V9.8H38.34V0H0Z',
+    'M0 53H38.34V43.2H11.43V31.4H0Z',
+    'M11.43 21.6H36.04V31.4H11.43Z',
+    'M86,4.87a16.12,16.12,0,0,0-5.68-3.53A23.76,23.76,0,0,0,71.82,0H48.14V53H59.57V31.4H71.82a23.76,23.76,0,0,0,8.46-1.34A16.12,16.12,0,0,0,86,26.53a13.43,13.43,0,0,0,3.19-5,17.38,17.38,0,0,0,0-11.62A13.52,13.52,0,0,0,86,4.87ZM78,18.73a5.7,5.7,0,0,1-2.26,1.8,11.33,11.33,0,0,1-3.27.85,32,32,0,0,1-3.86.22H59.57V9.8h9.05a32,32,0,0,1,3.86.22,11,11,0,0,1,3.27.86A5.59,5.59,0,0,1,78,12.67a5,5,0,0,1,.86,3A5,5,0,0,1,78,18.73Z',
+    'M97.42 21.6H108.85V9.8H135.76V0H97.42Z',
+    'M97.42 31.4H108.85V53H97.42Z',
+    'M108.85 21.6H133.46V31.4H108.85Z',
+    'M155.47 43.2V0H144.04V53H182.38V43.2Z',
+  ];
+  const LOGO_W = 0.13; // metres across the cover
+  const logoPx = 5.5; // canvas pixels per logo unit
+  const logoPad = 16;
+  const logoCanvas = document.createElement('canvas');
+  logoCanvas.width = Math.ceil(182.4 * logoPx + logoPad * 2);
+  logoCanvas.height = Math.ceil(53 * logoPx + logoPad * 2);
+  const lg = logoCanvas.getContext('2d')!;
+  lg.translate(logoPad, logoPad);
+  lg.scale(logoPx, logoPx);
+  lg.fillStyle = '#fff';
+  EPFL_LOGO.forEach((d) => lg.fill(new Path2D(d), 'evenodd'));
+  const logoTex = new THREE.CanvasTexture(logoCanvas);
+  logoTex.colorSpace = THREE.SRGBColorSpace;
+  logoTex.anisotropy = 8;
+  const logoGeo = new THREE.PlaneGeometry(
+    (logoCanvas.width / logoPx) * (LOGO_W / 182.4),
+    (logoCanvas.height / logoPx) * (LOGO_W / 182.4),
+  );
+  logoGeo.rotateX(-Math.PI / 2); // lying on the cover, its top toward the far edge
+  const decal = { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
+  const logo = new THREE.Mesh(logoGeo, new THREE.MeshLambertMaterial({ map: logoTex, color: 0xe9e5dc, ...decal }));
+  logo.userData.colourMat = new THREE.MeshStandardMaterial({ map: logoTex, color: 0xff0000, roughness: 0.55, ...decal });
+  logo.position.set(0.006, BOOK.c / 2 + 0.0003, -0.058);
+  logo.receiveShadow = true;
+  frontCover.add(logo);
   flap.add(leftBlock, frontCover);
   const leaf = new THREE.Group();
   leaf.position.set(SPINE, PAGE_Y + 0.0008, 0);
@@ -824,7 +1240,7 @@ export const createPianoScene = (
   bench.add(book);
   piano.add(bench);
 
-  /* floor, rug, loose pages */
+  /* floor and rug */
   const floorMat = new THREE.MeshLambertMaterial({ color: 0x2a2724 });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), floorMat);
   floor.rotation.x = -Math.PI / 2;
@@ -838,43 +1254,47 @@ export const createPianoScene = (
   rug.receiveShadow = true;
   scene.add(rug);
 
-  /* the house lamp: hangs over the piano, out of shot until the camera backs right off. Pulling its cord puts
-     the house lights on, and the 1-bit stage gives way to the room in colour */
-  const lamp = new THREE.Group();
-  const lampBody = new THREE.MeshBasicMaterial({ color: 0x8e897f, side: THREE.DoubleSide, fog: false, transparent: true });
-  const lampEdge = new THREE.LineBasicMaterial({ color: 0xf0ede6, fog: false, transparent: true });
-  const lampBright = new THREE.MeshBasicMaterial({ color: 0xf0ede6, fog: false, transparent: true });
-  /* drawn as a line, so it's always a dot wide however far off the camera is */
-  const lampRod = new THREE.Line(new THREE.BufferGeometry().setFromPoints([V(0, 0.12, 0), V(0, 4.5, 0)]), lampEdge);
-  const lampShade = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.18, 0.24, 28, 1, true), lampBody);
-  const lampCap = new THREE.Mesh(new THREE.CircleGeometry(0.06, 20), lampBody);
-  lampCap.rotation.x = -Math.PI / 2;
-  lampCap.position.y = 0.12;
-  const lampRing = (r: number, y: number) =>
-    new THREE.LineLoop(
-      new THREE.BufferGeometry().setFromPoints(
-        Array.from({ length: 48 }, (_, i) => V(Math.cos((i / 48) * Math.PI * 2) * r, y, Math.sin((i / 48) * Math.PI * 2) * r)),
-      ),
-      lampEdge,
-    );
-  const lampBulb = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 8), lampBright);
-  lampBulb.position.y = -0.1;
-  const cord = new THREE.Group();
-  cord.position.set(0.13, -0.08, 0);
-  cord.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([V(0, 0, 0), V(0, -0.3, 0)]), lampEdge));
-  const bead = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 8), lampBright);
-  bead.position.y = -0.32;
-  cord.add(bead);
-  /* a generous invisible box to click, since the cord is only a dot or two wide from back here */
-  const lampHit = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.9, 0.6), new THREE.MeshBasicMaterial({ visible: false }));
-  lampHit.position.y = -0.22;
-  lampHit.userData.lamp = true;
-  pickables.push(lampHit);
-  lamp.add(lampRod, lampShade, lampCap, lampRing(0.18, -0.12), lampRing(0.06, 0.12), lampBulb, cord, lampHit);
-  lamp.visible = false;
-  lampShade.userData.stageOnly = true;
-  lampCap.userData.stageOnly = true;
-  scene.add(lamp);
+  /* the dandelion: a clock gone to seed on the boards in front of the bench, in the pool of light but out of shot
+     until the camera backs right off, when it grows up out of the floor. Blowing it sends its seeds off on a gust
+     and the stage gives way to the meadow in colour (see dandelion.ts) */
+  const dandelion = createDandelion();
+  dandelion.group.position.set(1.0, 0, 0.9);
+  dandelion.group.visible = false;
+  pickables.push(dandelion.hit);
+  scene.add(dandelion.group);
+  /* out in the meadow, the bare stalk is the way home: a soft blue halo round its head, slowly breathing, so it
+     reads as something to press. It lights the moment the dandelion is blown on the stage, so the glow is there
+     through the whole change into colour (on the stage it comes out in dots, a little stronger: uGain) */
+  const auraMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uAmt: { value: 0 }, uGain: { value: 1 } },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uAmt;
+      uniform float uGain;
+      varying vec2 vUv;
+      void main() {
+        float r = length(vUv - 0.5) * 2.0;
+        if (r > 1.0) discard;
+        /* clear at its heart so the head still shows */
+        float halo = exp(-pow((r - 0.34) / 0.2, 2.0)) * 0.42 * (0.85 + 0.15 * sin(uTime * 1.4));
+        gl_FragColor = vec4(0.3, 0.56, 1.0, min(1.0, halo * uGain) * uAmt * smoothstep(1.0, 0.9, r));
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+  });
+  const aura = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4), auraMat);
+  aura.position.copy(dandelion.stem.getPoint(1));
+  aura.castShadow = false;
+  aura.receiveShadow = false;
+  /* drawn by both passes, as itself */
+  aura.userData.colourToo = true;
+  dandelion.stalk.add(aura);
+  const auraTurn = new THREE.Quaternion();
   [
     [1.9, 1.96],
     [1.62, 1.66],
@@ -885,17 +1305,6 @@ export const createPianoScene = (
     ring.receiveShadow = true;
     ring.userData.stageOnly = true;
     scene.add(ring);
-  });
-  ([
-    [0.95, 1.05, 0.5, 31],
-    [-0.75, 1.2, -0.35, 47],
-  ] as [number, number, number, number][]).forEach(([x, z, r, seed]) => {
-    const p = new THREE.Mesh(new THREE.PlaneGeometry(0.21, 0.29), new THREE.MeshLambertMaterial({ map: sheetTexture('nocturne') }));
-    p.add(scoreFor(seed));
-    p.rotation.set(-Math.PI / 2, 0, r);
-    p.position.set(x, 0.004, z);
-    p.receiveShadow = true;
-    scene.add(p);
   });
 
   /* dust in the light */
@@ -911,17 +1320,18 @@ export const createPianoScene = (
   const motes = new THREE.Points(moteGeo, new THREE.PointsMaterial({ color: 0xbbbbbb, size: 1, sizeAttenuation: false }));
   scene.add(motes);
 
-  const colourWorld = createColourWorld({
+  /* the colour world (colourRoom.ts) isn't built up front: only the part the stage must already agree with is done
+     now (the sun joining the scene, meadow-only things hiding), and the rest is built a slice at a time in idle
+     moments once prepareColour() is called after the intro, or all at once if the dandelion is blown first */
+  let colourWorld: ColourWorld | null = null;
+  const colourRun = buildColourWorld({
     renderer,
     scene,
     piano,
     bench,
     cam,
     metronome,
-    lamp,
-    cord,
-    lampBulb,
-    bead,
+    dandelion: { stalk: dandelion.stalk, stem: dandelion.stem },
     centre: V(HOME.wide.target.x, 0, HOME.wide.target.z),
     outline: OUTER_PTS,
     legs: [
@@ -953,6 +1363,49 @@ export const createPianoScene = (
     seat,
     lights: { spot, hemi, rim, bounce, house },
   });
+  colourRun.next();
+  /* once built, its shaders are compiled straight away (in parallel where the browser can), so the first colour frame
+     doesn't stall compiling them */
+  const precompileColour = (w: ColourWorld) => {
+    const keep = renderer.getRenderTarget();
+    renderer.setRenderTarget(colourTarget);
+    w.enter(camera);
+    renderer.compileAsync(scene, camera).catch(() => undefined);
+    w.leave();
+    renderer.setRenderTarget(keep);
+  };
+  /* run slices until the budget (ms) is spent; true once the world is ready */
+  const stepColour = (budget: number) => {
+    if (colourWorld) return true;
+    const t0 = performance.now();
+    do {
+      const r = colourRun.next();
+      if (r.done) {
+        colourWorld = r.value;
+        precompileColour(r.value);
+        return true;
+      }
+    } while (performance.now() - t0 < budget);
+    return false;
+  };
+  let colourPump = 0;
+  const idle = (window as Window & { requestIdleCallback?: (cb: (d: { timeRemaining: () => number }) => void, o?: { timeout: number }) => number })
+    .requestIdleCallback;
+  const pumpColour = () => {
+    colourPump = 0;
+    if (colourWorld) return;
+    if (idle) {
+      colourPump = idle.call(window, (d) => {
+        stepColour(Math.max(3, Math.min(10, d.timeRemaining() - 1)));
+        pumpColour();
+      }, { timeout: 400 });
+    } else {
+      colourPump = window.setTimeout(() => {
+        stepColour(6);
+        pumpColour();
+      }, 30);
+    }
+  };
 
   /* ── state ── */
   let W = 1;
@@ -981,19 +1434,7 @@ export const createPianoScene = (
     orbit = { ...orbitDefault };
     orbitGoal = { ...orbitDefault };
     orbitReady = true;
-    placeLamp();
   };
-  /* hang the lamp straight above the orbit's centre, so it stays top-centre however the piano is turned, at the
-     height that puts it just inside the top of the frame when the camera is backed all the way off */
-  function placeLamp() {
-    const h = narrow ? HOME.narrow : HOME.wide;
-    const pol = new THREE.Spherical().setFromVector3(h.pos.clone().sub(h.target)).phi;
-    const d = distMax();
-    const r = d * Math.sin(pol);
-    const v = d * Math.cos(pol);
-    const want = -(Math.PI / 2 - pol) + THREE.MathUtils.degToRad(h.fov / 2) * 0.86;
-    lamp.position.set(h.target.x, h.target.y + v + r * Math.tan(want), h.target.z);
-  }
   const pressed = new Map<number, number>(); // midi → 0..1, a brief tap from the pointer
   const keyDepth = new Map<number, number>(); // midi → how far down the key is, 0..1
   const WHITE_AT = new Map(WHITE_KEYS.map((k, i) => [k.midi, i]));
@@ -1116,9 +1557,13 @@ export const createPianoScene = (
     aimFrom: THREE.Vector3;
     aim: THREE.Vector3;
     off0: number;
+    off1?: number; // the view offset it ends on (0 unless given)
+    up?: [THREE.Vector3, THREE.Vector3]; // the camera's up, turning from one to the other as it comes round
     t0: number;
     dur: number;
     done: () => void;
+    /* called once, this far through (0..1), for whatever should start before the camera's quite settled */
+    near?: { at: number; fn: () => void };
   } | null = null;
   const camSpot = V(0, 0.06, 0);
   let camSpotReady = false;
@@ -1159,6 +1604,46 @@ export const createPianoScene = (
     const pos = centre.clone().addScaledVector(V(0, 1, 0), d * Math.cos(tilt)).addScaledVector(fwd, d * Math.sin(tilt));
     return { pos, target: centre, off: 1 };
   };
+  /* the thought's page: the left-hand sheet on the music desk, 0.2 × 0.27, its corners and middle in the world */
+  let sheetMode = false;
+  let spotNow = 0;
+  /* which way is up for the camera: the room's, except while it's coming round to a thought's page, when it turns
+     to the page's own up so the page doesn't look tipped on the way in (square on, the two are the same) */
+  const WORLD_UP = V(0, 1, 0);
+  const camUp = V(0, 1, 0);
+  const sheetUp = V(0, 1, 0);
+  const SHEET = { x: -0.105, y: 0.16, z: 0.011, w: 0.2, h: 0.27 };
+  const sheetPts = [
+    V(SHEET.x - SHEET.w / 2, SHEET.y + SHEET.h / 2, SHEET.z),
+    V(SHEET.x + SHEET.w / 2, SHEET.y + SHEET.h / 2, SHEET.z),
+    V(SHEET.x + SHEET.w / 2, SHEET.y - SHEET.h / 2, SHEET.z),
+    V(SHEET.x - SHEET.w / 2, SHEET.y - SHEET.h / 2, SHEET.z),
+  ];
+  const sheetMid = V(SHEET.x, SHEET.y, SHEET.z);
+  const sheetFace = V(0, 0, 1);
+  let sheetReady = false;
+  const readySheet = () => {
+    if (sheetReady) return;
+    piano.updateMatrixWorld(true);
+    sheetPts.forEach((v) => desk.localToWorld(v));
+    desk.localToWorld(sheetMid);
+    sheetFace.transformDirection(desk.matrixWorld);
+    sheetUp.set(0, 1, 0).transformDirection(desk.matrixWorld);
+    sheetReady = true;
+  };
+  /* how far back to stand so the page fits the screen, in the middle: within its height, and within its width */
+  const sheetFit = () => {
+    const t = 2 * Math.tan(THREE.MathUtils.degToRad((narrow ? HOME.narrow.fov : HOME.wide.fov) / 2));
+    const aspect = W / Math.max(1, H);
+    const d = Math.max(SHEET.h / ((narrow ? 0.8 : 0.9) * t), SHEET.w / ((narrow ? 0.94 : 0.92) * t * aspect));
+    const h = (H * SHEET.h) / (d * t);
+    return { d, w: (h * SHEET.w) / SHEET.h, h };
+  };
+  /* square on to the page, so it comes out as a plain rectangle and hands over to flat text with nothing moving */
+  const sheetView = (): View => {
+    readySheet();
+    return { pos: sheetMid.clone().addScaledVector(sheetFace, sheetFit().d), target: sheetMid.clone(), off: 0 };
+  };
   let tween: {
     from: View;
     to: View;
@@ -1171,6 +1656,7 @@ export const createPianoScene = (
 
   const applyCamera = () => {
     camera.position.copy(cur.pos);
+    camera.up.copy(camUp);
     camera.lookAt(cur.target);
     camera.fov = narrow ? HOME.narrow.fov : HOME.wide.fov;
     if (cur.off > 0.0001) {
@@ -1192,17 +1678,22 @@ export const createPianoScene = (
   let elapsed = 0;
   let raf = 0;
 
-  /* the house lights: how far the colour has spread (0 = all stage, 1 = all room), the change in progress, and
+  /* the meadow: how far the colour has spread (0 = all stage, 1 = all meadow), the change in progress, and
      whether the canvas is drawn at full sharpness (only needed once colour is involved) */
   let wave = 0;
   let colourOn = false;
-  let shift: { t0: number; on: boolean; onTurn: (colour: boolean) => void; turned: boolean } | null = null;
+  /* waveAt: how long after the blow the colour starts to come in (held back while the colour world finishes building) */
+  let shift: { t0: number; on: boolean; onTurn: (colour: boolean) => void; turned: boolean; waveAt: number } | null = null;
   let hiRes = false;
-  let lampVis = 0;
-  let lampHintAt: number | null = null;
-  let pullAt: number | null = null;
-  const lampPt = new THREE.Vector3();
-  const LAMP_FLICKER = [0.3, 1.15, 0.45, 1.25, 0.7, 1.1];
+  /* the dandelion: how far it's grown (it only comes up with the camera backed right off, and stays up in the
+     meadow), when it first showed, and how far its seeds have flown */
+  let dandVis = 0;
+  let dandHintAt: number | null = null;
+  let seedClock = 0;
+  const trailPt = new THREE.Vector3();
+  /* how wide each seed's streak of colour opens, so they don't all grow in step */
+  const BLOOM_SIZE = Array.from({ length: CARRIERS }, (_, k) => 0.6 + ((k * 0.618034) % 1) * 0.75);
+  const FLICKER = [0.3, 1.15, 0.45, 1.25, 0.7, 1.1];
   const applySize = () => {
     const lw = Math.max(1, Math.round(W / px));
     const lh = Math.max(1, Math.round(H / px));
@@ -1218,6 +1709,7 @@ export const createPianoScene = (
   const setHiRes = (on: boolean) => {
     if (hiRes === on) return;
     hiRes = on;
+    nameDots.setFine(on);
     applySize();
   };
   const smooth = THREE.MathUtils.smoothstep;
@@ -1240,7 +1732,20 @@ export const createPianoScene = (
       songAngle = Math.cos(Math.PI * phase) * 0.42;
     }
     angle += (songAngle - angle) * metroSong; // eases in when the song starts and back out when it stops
+    /* pointing at a social link settles it, so the mark on the weight can be read */
+    pendulumRest += ((socialHot ? 1 : 0) - pendulumRest) * Math.min(1, dt * 4);
+    angle *= 1 - pendulumRest;
     swing.rotation.z = angle;
+    /* the marks: the one pointed at comes up once any other has nearly gone */
+    const clearOf = (kind: SocialKind) => marks.every((k) => k.kind === kind || k.amt < 0.15);
+    marks.forEach((k) => {
+      const want = k.kind === socialHot && clearOf(k.kind) ? 1 : 0;
+      if (k.amt === want) return;
+      k.amt += (want - k.amt) * Math.min(1, dt * (want ? 9 : 14));
+      if (Math.abs(want - k.amt) < 0.01) k.amt = want;
+      k.mat.opacity = k.amt;
+      k.m.visible = k.amt > 0;
+    });
 
     const pos = moteGeo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < MOTES; i += 1) {
@@ -1349,7 +1854,10 @@ export const createPianoScene = (
 
     /* the notebook: the cover swinging on its spine, then any page turns queued up behind it */
     const now = performance.now();
-    if (nameDots.step(now)) nameTex.needsUpdate = true;
+    if (nameDots.step(now)) {
+      nameTex.needsUpdate = true;
+      if (hiRes) nameFineTex.needsUpdate = true;
+    }
 
     if (coverAnim && now >= coverAnim.t0) {
       const p = Math.min(1, (now - coverAnim.t0) / coverAnim.dur);
@@ -1391,7 +1899,13 @@ export const createPianoScene = (
       cur.pos.set(0, 0, 0).addScaledVector(dolly.p0, u * u).addScaledVector(dolly.p1, 2 * u * e).addScaledVector(dolly.p2, e * e);
       const aimT = Math.min(1, e * 1.6);
       cur.target.lerpVectors(dolly.aimFrom, dolly.aim, aimT);
-      cur.off = dolly.off0 * (1 - aimT);
+      cur.off = dolly.off0 + ((dolly.off1 ?? 0) - dolly.off0) * aimT;
+      if (dolly.up) camUp.lerpVectors(dolly.up[0], dolly.up[1], aimT).normalize();
+      if (dolly.near && p >= dolly.near.at) {
+        const { fn } = dolly.near;
+        dolly.near = undefined;
+        fn();
+      }
       if (p >= 1) {
         const { done } = dolly;
         dolly = null;
@@ -1438,65 +1952,92 @@ export const createPianoScene = (
     fog.near = camDist + 0.8;
     fog.far = camDist + 5.5;
 
-    /* the lamp only comes into view with the camera backed right off, round the piano and not from overhead */
+    /* the dandelion only grows up out of the boards with the camera backed right off, round the piano and not from
+       overhead. Out in the meadow its stalk stays up wherever the camera goes, and so it does while the seeds are
+       coming home; after that it sinks back down if the camera's close */
     const tNow = performance.now();
     const free = !tween && resting === null && !intro && !concert && !bookMode;
-    const lampWant = free ? smooth(orbit.dist, distMax() * 0.84, distMax() * 0.97) * smooth(orbit.pol, 0.7, 0.9) : 0;
-    lampVis += (lampWant - lampVis) * (reduceMotion ? 1 : Math.min(1, dt * 6));
-    if (lampVis > 0.6 && lampHintAt === null) lampHintAt = tNow;
-    let lampAlpha = lampVis;
-    /* the first time it shows, it stutters on like a bulb warming, the only hint that it does anything */
-    if (lampHintAt !== null && !reduceMotion) {
-      const k = Math.floor((tNow - lampHintAt) / 90);
-      if (k < 7) lampAlpha *= k % 2 ? 0.25 : 1;
-    }
-    lamp.visible = lampVis > 0.01;
-    lampBody.opacity = lampAlpha;
-    lampEdge.opacity = lampAlpha;
-    lampBright.opacity = lampAlpha;
-    if (pullAt !== null) {
-      const p = (tNow - pullAt) / 380;
-      cord.position.y = -0.08 - 0.07 * Math.sin(Math.PI * Math.min(1, p));
-      if (p >= 1) pullAt = null;
-    }
+    const dandWant =
+      colourOn || shift ? 1 : free ? smooth(orbit.dist, distMax() * 0.84, distMax() * 0.97) * smooth(orbit.pol, 0.7, 0.9) : 0;
+    dandVis += (dandWant - dandVis) * (reduceMotion ? 1 : Math.min(1, dt * (dandWant > dandVis ? 1.7 : 3)));
+    if (dandVis > 0.6 && dandHintAt === null) dandHintAt = tNow;
+    /* the first time it comes up, a breeze runs through it as it opens: the only hint that it does anything */
+    let shiver = dandHintAt !== null && !reduceMotion ? Math.exp(-(tNow - dandHintAt) / 700) : 0;
 
     let flick = 1;
     if (shift) {
       const e = tNow - shift.t0;
       if (shift.on) {
-        if (e > 160 && e < 700) flick = LAMP_FLICKER[Math.min(LAMP_FLICKER.length - 1, Math.floor((e - 160) / 90))];
-        const w = Math.min(1, Math.max(0, (e - 700) / 2000));
+        /* the gust takes the seeds, and the colour comes in behind them */
+        shiver = Math.max(shiver, Math.exp(-e / 450));
+        seedClock = Math.min(FLIGHT_END, e / 1000);
+        /* blown before the meadow was ready: the seeds go anyway, and the colour waits for the last slices */
+        if (!colourWorld && !stepColour(24)) shift.waveAt = Math.max(shift.waveAt, e);
+        const w = Math.min(1, Math.max(0, (e - shift.waveAt) / 2900));
         wave = w * w * (3 - 2 * w);
-        if (!shift.turned && e > 1500) {
+        if (!shift.turned && e > shift.waveAt + 1350) {
           shift.turned = true;
           shift.onTurn(true);
         }
-        if (w >= 1) shift = null;
+        if (w >= 1 && seedClock >= FLIGHT_END) shift = null;
       } else {
         if (!shift.turned) {
           shift.turned = true;
           shift.onTurn(false);
         }
+        /* the seeds come back in on the wind as the colour drains away, and settle on the head as it goes */
         const w = Math.min(1, Math.max(0, (e - 200) / 1400));
-        wave = 1 - w * w * (3 - 2 * w);
+        const back = w * w * (3 - 2 * w);
+        wave = 1 - back;
+        seedClock = FLIGHT_BACK * (1 - back);
+        if (w >= 1) shiver = Math.max(shiver, Math.exp(-(e - 1600) / 400));
         /* and once it's dark again, the stage light catches */
-        if (e > 1650 && e < 2100) flick = LAMP_FLICKER[Math.min(LAMP_FLICKER.length - 1, Math.floor((e - 1650) / 75))];
+        if (e > 1650 && e < 2100) flick = FLICKER[Math.min(FLICKER.length - 1, Math.floor((e - 1650) / 75))];
         if (e >= 2100) {
           shift = null;
           setHiRes(false);
         }
       }
+    } else seedClock = colourOn ? FLIGHT_END : 0;
+    dandelion.update(tNow / 1000, dandVis, seedClock, reduceMotion ? 0 : shiver);
+    /* the halo: up the moment the dandelion's blown, and through the change into colour; gone as soon as the stalk's
+       blown again */
+    const auraU = auraMat.uniforms;
+    const auraWant = colourOn ? 1 : 0;
+    auraU.uAmt.value += (auraWant - auraU.uAmt.value) * Math.min(1, dt * (auraWant ? 5 : 8));
+    auraU.uTime.value = reduceMotion ? 0 : tNow / 1000;
+    if (auraU.uAmt.value > 0.001) {
+      dandelion.stalk.getWorldQuaternion(auraTurn).invert();
+      aura.quaternion.copy(auraTurn).multiply(camera.quaternion);
     }
+    /* the streaks of colour ride on the seeds: where each carrier is on screen now and where it was 0.6 and 1.3
+       seconds ago, and how wide its streak has opened (they stay slim; the colour seeps out from them in the
+       shader) */
     if (shift || (wave > 0 && wave < 1)) {
-      lamp.updateMatrixWorld(true);
-      lampBulb.getWorldPosition(lampPt).project(camera);
-      (ditherMat.uniforms.origin.value as THREE.Vector2).set((lampPt.x + 1) / 2, (lampPt.y + 1) / 2);
+      const heads = ditherMat.uniforms.bloomHead.value as THREE.Vector3[];
+      const tails = ditherMat.uniforms.bloomTail.value as THREE.Vector4[];
+      const open = 0.016 * smooth(wave, 0, 0.12) + 0.06 * wave * wave;
+      const onScreen = (k: number, back: number) => {
+        dandelion.carrierAt(k, Math.max(0, seedClock - back), trailPt).project(camera);
+        return trailPt.z < 1;
+      };
+      for (let k = 0; k < CARRIERS; k += 1) {
+        const seen = onScreen(k, 0);
+        heads[k].set((trailPt.x + 1) / 2, (trailPt.y + 1) / 2, seen ? BLOOM_SIZE[k] * open : 0);
+        const tail = tails[k];
+        tail.set(heads[k].x, heads[k].y, heads[k].x, heads[k].y);
+        if (onScreen(k, 0.6)) tail.setX((trailPt.x + 1) / 2).setY((trailPt.y + 1) / 2);
+        if (onScreen(k, 1.3)) tail.setZ((trailPt.x + 1) / 2).setW((trailPt.y + 1) / 2);
+      }
     }
+    ditherMat.uniforms.bloomTime.value = (tNow / 1000) % 600;
     ditherMat.uniforms.flick.value = flick;
     ditherMat.uniforms.wave.value = wave;
     ditherMat.uniforms.grainSeed.value = (frameNo % 97) * 13.7;
 
-    const goal = resting
+    const goal = sheetMode
+      ? { pt: sheetMid, r: 0.6, s: 0.2 }
+      : resting
       ? { pt: resting === 'name' ? nameCentre() : ANCHORS[resting], r: 0.34, s: 0.62 }
       : hovered
         ? { pt: ANCHORS[hovered], r: 0.22, s: 0.42 }
@@ -1514,6 +2055,19 @@ export const createPianoScene = (
     u.aspect.value = W / H;
     u.quiet.value = cur.off;
     u.quietAxis.value = narrow ? 1 : 0;
+    /* a thought's page: the light narrows to just the page, following it in as the camera comes up to it */
+    spotNow += ((sheetMode ? 1 : 0) - spotNow) * (reduceMotion ? 1 : Math.min(1, dt * 2.6));
+    u.spot.value = spotNow;
+    if (spotNow > 0.001) {
+      readySheet();
+      const c = sheetMid.clone().project(camera);
+      const corners = u.spotQuad.value as THREE.Vector2[];
+      sheetPts.forEach((v, i) => {
+        const q = v.clone().project(camera);
+        corners[i].set(((q.x + 1) / 2) * (W / H), (q.y + 1) / 2);
+      });
+      (u.focus.value as THREE.Vector2).set((c.x + 1) / 2, (c.y + 1) / 2);
+    }
 
     renderer.setRenderTarget(target);
     /* a one-dot seam only helps once a white key is a few dots wide; any narrower and it just stripes the keyboard */
@@ -1541,8 +2095,10 @@ export const createPianoScene = (
     INK_LINE.color.lerpColors(INK_FAR, INK_NEAR, Math.min(1, Math.max(0, (lineDots - 0.45) / 1.1)));
 
     if (!hidden) {
+      auraMat.uniforms.uGain.value = 2.2;
       if (wave < 1) renderer.render(scene, camera);
-      if (wave > 0) {
+      auraMat.uniforms.uGain.value = 1;
+      if (wave > 0 && colourWorld) {
         const keepLine = INK_LINE.color.clone();
         INK_LINE.color.copy(INK_NEAR);
         colourWorld.enter(camera);
@@ -1612,7 +2168,14 @@ export const createPianoScene = (
         showBack: leaf.rotation.z > Math.PI / 2,
       };
     }
+    let sheetInfo: SheetQuad | null = null;
+    if (sheetMode) {
+      readySheet();
+      const fit = sheetFit();
+      sheetInfo = { quad: sheetPts.flatMap(toScreen), w: fit.w, h: fit.h };
+    }
     onFrame(points, {
+      sheet: sheetInfo,
       centre: project(PIANO_CENTRE),
       moved,
       behind,
@@ -1656,10 +2219,17 @@ export const createPianoScene = (
       px = 2;
       if (flipped) resetOrbit();
       applySize();
-      placeLamp();
       camera.aspect = w / h;
       if (!tween && !intro) {
-        const v = concert ? concertView(performance.now()) : bookMode ? bookView() : resting ? closeView(resting) : homeView();
+        const v = concert
+          ? concertView(performance.now())
+          : bookMode
+            ? bookView()
+            : sheetMode
+              ? sheetView()
+              : resting
+                ? closeView(resting)
+                : homeView();
         cur.pos.copy(v.pos);
         cur.target.copy(v.target);
         cur.off = v.off;
@@ -1670,32 +2240,30 @@ export const createPianoScene = (
       const rect = canvas.getBoundingClientRect();
       ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
       raycaster.setFromCamera(ndc, camera);
-      /* the lamp only counts once it can be seen; until then it's not in the way of anything behind it */
-      const hit = raycaster.intersectObjects(pickables, false).find((h) => !h.object.userData.lamp || lampVis > 0.5);
-      if (!hit) return { part: null, midi: null, camera: false, book: false, lamp: false };
-      if (hit.object.userData.lamp) return { part: null, midi: null, camera: false, book: false, lamp: true };
+      /* the dandelion only counts once it's grown; until then it's not in the way of anything behind it */
+      const hit = raycaster.intersectObjects(pickables, false).find((h) => !h.object.userData.dandelion || dandVis > 0.5);
+      if (!hit) return { part: null, midi: null, camera: false, book: false, dandelion: false };
+      if (hit.object.userData.dandelion) return { part: null, midi: null, camera: false, book: false, dandelion: true };
       const part = (hit.object.userData.part as PartId) ?? null;
       let midi: number | null = null;
       if (hit.object === whiteKeys && hit.instanceId !== undefined) midi = WHITE_KEYS[hit.instanceId].midi;
       if (hit.object === blackKeys && hit.instanceId !== undefined) midi = BLACK_KEYS[hit.instanceId].midi;
-      return { part, midi, camera: hit.object.userData.camera === true, book: hit.object.userData.book === true, lamp: false };
+      return { part, midi, camera: hit.object.userData.camera === true, book: hit.object.userData.book === true, dandelion: false };
     },
-    pullLamp(onTurn) {
+    blowDandelion(onTurn) {
       if (shift) return;
       const now = performance.now();
-      pullAt = now;
       colourOn = !colourOn;
       if (colourOn) setHiRes(true);
-      lamp.updateMatrixWorld(true);
-      lampBulb.getWorldPosition(lampPt).project(camera);
-      (ditherMat.uniforms.origin.value as THREE.Vector2).set((lampPt.x + 1) / 2, (lampPt.y + 1) / 2);
       if (reduceMotion) {
+        /* no gust to cover the last slices: finish the meadow now */
+        if (colourOn) stepColour(Infinity);
         wave = colourOn ? 1 : 0;
         if (!colourOn) setHiRes(false);
         onTurn(colourOn);
         return;
       }
-      shift = { t0: now, on: colourOn, onTurn, turned: false };
+      shift = { t0: now, on: colourOn, onTurn, turned: false, waveAt: 350 };
     },
     setHover(part) {
       if (part === hovered) return;
@@ -1748,6 +2316,9 @@ export const createPianoScene = (
     setRole(index) {
       roleHot = index;
     },
+    setSocial(kind) {
+      socialHot = kind;
+    },
     playIntro(onDots) {
       if (reduceMotion) {
         onDots(null);
@@ -1762,12 +2333,15 @@ export const createPianoScene = (
       setLid(LID_OPEN);
       intro = { frames: 3, onDots };
     },
+    prepareColour() {
+      if (!colourWorld && !colourPump) pumpColour();
+    },
     endIntro() {
       intro = null;
     },
     flyIntoLens(onDone) {
       piano.updateMatrixWorld(true);
-      const front = cam.localToWorld(V(0, 0, 0.0675)); // the face of the lens
+      const front = cam.localToWorld(V(0, 0.002, 0.075)); // the front of the lens hood
       const axis = cam.localToWorld(V(0, 0, 1)).sub(cam.localToWorld(V(0, 0, 0))).normalize();
       tween = null;
       dolly = {
@@ -1850,6 +2424,65 @@ export const createPianoScene = (
         });
       }
     },
+    openSheet(onOpen) {
+      sheetMode = true;
+      const v = sheetView();
+      if (reduceMotion) {
+        cur.pos.copy(v.pos);
+        cur.target.copy(v.target);
+        cur.off = v.off;
+        camUp.copy(sheetUp);
+        onOpen();
+        return;
+      }
+      /* curve onto the page's axis well back from it, then push straight in along it, the way a camera dollies in:
+         the page squares up early and only grows after that. The page comes up a beat before it stops */
+      const d = v.pos.distanceTo(sheetMid);
+      tween = null;
+      dolly = {
+        p0: cur.pos.clone(),
+        p1: sheetMid.clone().addScaledVector(sheetFace, d * 1.9),
+        p2: v.pos,
+        aimFrom: cur.target.clone(),
+        aim: sheetMid.clone(),
+        off0: cur.off,
+        off1: v.off,
+        up: [camUp.clone(), sheetUp.clone()],
+        t0: performance.now(),
+        dur: 1250,
+        done: () => undefined,
+        near: { at: 0.8, fn: onOpen },
+      };
+    },
+    closeSheet(onClosed) {
+      sheetMode = false;
+      const v = closeView(resting ?? 'thoughts');
+      if (reduceMotion) {
+        camUp.copy(WORLD_UP);
+        flyView(v, onClosed);
+        return;
+      }
+      /* back out along the page's axis first, then round to the desk */
+      const d = cur.pos.distanceTo(sheetMid);
+      tween = null;
+      dolly = {
+        p0: cur.pos.clone(),
+        p1: sheetMid.clone().addScaledVector(sheetFace, d * 1.9),
+        p2: v.pos,
+        aimFrom: cur.target.clone(),
+        aim: v.target,
+        off0: cur.off,
+        off1: v.off,
+        up: [camUp.clone(), WORLD_UP.clone()],
+        t0: performance.now(),
+        dur: 1100,
+        done: () => onClosed?.(),
+      };
+    },
+    resetSheet() {
+      sheetMode = false;
+      camUp.copy(WORLD_UP); // square on to the page, this makes no difference to what's seen
+    },
     resetBook() {
       bookMode = false;
       coverAnim = null;
@@ -1863,7 +2496,8 @@ export const createPianoScene = (
       renderer.dispose();
       target.dispose();
       colourTarget.dispose();
-      colourWorld.leave();
+      colourWorld?.leave();
+      if (colourPump) (window.cancelIdleCallback ?? window.clearTimeout)(colourPump);
       scene.traverse((o) => {
         const m = o as THREE.Mesh;
         m.geometry?.dispose();

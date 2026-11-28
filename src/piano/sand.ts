@@ -22,17 +22,17 @@ export type SandRun = { skip: () => void };
 /* the plate's notes, as Chladni modes: f = cos(nπu)·cos(mπv) ± cos(mπu)·cos(nπv) on a square plate as wide as the
    screen's long side. Simple to intricate: a ring, rings within rings, then the ornate one that becomes the piano */
 const MODES: { n: number; m: number; sign: number; at: number }[] = [
-  { n: 2, m: 4, sign: 1, at: 500 },
-  { n: 4, m: 6, sign: 1, at: 1450 },
-  { n: 5, m: 9, sign: -1, at: 2400 },
+  { n: 2, m: 4, sign: 1, at: 350 },
+  { n: 4, m: 6, sign: 1, at: 1100 },
+  { n: 5, m: 9, sign: -1, at: 1850 },
 ];
-const SPRINKLE = 420; // the grains land over this long (ms)
-const SETTLE = 3350; // the plate goes still and the grains slide into the piano
-const SLIDE = 950; // how long each grain's slide takes
-const SPREAD = 420; // grains set off within this long of each other
+const SPRINKLE = 320; // the grains land over this long (ms)
+const SETTLE = 2600; // the plate goes still and the grains slide into the piano
+const SLIDE = 820; // how long each grain's slide takes
+const SPREAD = 360; // grains set off within this long of each other
 const BEND = 0.45; // how far a grain's path bows out to one side, as a share of the distance it travels
 const FIZZ = 1.6; // dots of jitter on the way, dying away as it lands
-const HOLD = 140; // the finished picture, held before the scene takes over
+const HOLD = 120; // the finished picture, held before the scene takes over
 const END = SETTLE + SPREAD + SLIDE + HOLD;
 
 const DRIFT = 0.075; // how far toward the nearest still line a vibrating grain moves each frame (fraction of the way)

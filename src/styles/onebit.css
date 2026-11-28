@@ -1,10 +1,85 @@
 @import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Mrs+Saint+Delafield&display=swap');
 
+/* Redaction (Jeremy Mickel / MCKL, SIL Open Font License, see src/fonts/OFL-redaction.txt): a serif that also comes in
+   pixelated cuts. The labels and titles are set in Redaction 20, broken up like the dots; a title develops
+   through the blockier cuts first. In colour they're set in plain Redaction */
+@font-face {
+  font-family: 'Redaction';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../fonts/redaction.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Redaction 20';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../fonts/redaction-20.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Redaction 50';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../fonts/redaction-50.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Redaction 100';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../fonts/redaction-100.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Redaction';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../fonts/redaction-italic.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Redaction 20';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../fonts/redaction-20-italic.woff2') format('woff2');
+}
+
+/* 建 and 成 in a Song (Ming) serif to sit beside Redaction, rather than whatever CJK sans the device has. Just
+   those two characters, cut from Noto Serif SC Medium (SIL Open Font License, see src/fonts/OFL-noto-serif-sc.txt) */
+@font-face {
+  font-family: 'Name Han';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('../fonts/noto-serif-sc-jian-cheng.woff2') format('woff2');
+  unicode-range: U+5EFA, U+6210;
+}
+
 :root {
   --ink: #1b1a1d;
   --paper: #ece8de;
-  --sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
-  --mono: 'Geist Mono', ui-monospace, monospace;
+  --sans: 'Geist', 'Name Han', ui-sans-serif, system-ui, sans-serif;
+  --mono: 'Geist Mono', 'Name Han', ui-monospace, monospace;
+  /* for the labels, titles, headings inside sections, song buttons and the visitor count; captions and reading
+     text stay in Geist Mono */
+  --display: 'Redaction 20', 'Redaction', 'Name Han', Georgia, serif;
+}
+
+.tag-label,
+.read-title,
+.play,
+.concert-on,
+.setlist button,
+.visitor-stamp {
+  font-family: var(--display);
+  font-weight: 400;
 }
 
 * { box-sizing: border-box; }
@@ -53,8 +128,7 @@ body {
   border: 2px solid var(--paper);
   background: var(--ink);
   color: var(--paper);
-  font-family: var(--mono);
-  font-size: 12px;
+  font-size: 14px;
   cursor: pointer;
 }
 
@@ -67,10 +141,21 @@ body {
   border: 2px solid var(--paper);
   background: var(--ink);
   color: var(--paper);
-  font-family: var(--mono);
-  font-size: 12px;
+  font-size: 14px;
   cursor: pointer;
-  animation: switch-on 1ms step-start both;
+  /* drawn out leftward from the song button, the way a label's box comes out of its leader, then its words come in */
+  animation:
+    box-draw-left 320ms cubic-bezier(0.2, 0.7, 0.3, 1) both,
+    words-in 240ms steps(4, end) 260ms both;
+}
+
+@keyframes box-draw-left {
+  from { clip-path: inset(0 0 0 100%); }
+  to { clip-path: inset(0 0 0 0); }
+}
+
+@keyframes words-in {
+  from { color: transparent; }
 }
 
 .concert-on:hover,
@@ -86,23 +171,6 @@ body {
 .is-concert .visitor-stamp { opacity: 0; pointer-events: none; }
 
 .concert-veil { position: fixed; inset: 0; z-index: 50; outline: none; }
-
-.concert-hint {
-  position: absolute;
-  bottom: 18px;
-  left: 50%;
-  margin: 0;
-  padding: 0 4px;
-  background: var(--ink);
-  color: var(--paper);
-  font-family: var(--mono);
-  font-size: 12px;
-  opacity: 0;
-  transform: translateX(-50%);
-  white-space: nowrap;
-}
-
-.concert-hint.is-shown { animation: switch-on 1ms step-start 1700ms forwards; }
 
 .play:hover,
 .play:focus-visible,
@@ -128,7 +196,15 @@ body {
   visibility: hidden;
 }
 
-.play-note.is-shown { visibility: visible; animation: switch-on 1ms step-start 1400ms forwards; }
+/* it comes in once the player has formed (it's only shown after the intro's buttons are drawn): its words drawn out
+   the way the buttons were, then the arrow down to the button */
+.play-note.is-shown { visibility: visible; opacity: 1; }
+.play-note.is-shown span { animation: box-draw 260ms cubic-bezier(0.2, 0.7, 0.3, 1) 250ms both; }
+.play-note.is-shown svg { animation: arrow-draw 300ms steps(6) 470ms both; }
+@keyframes arrow-draw {
+  from { clip-path: inset(0 100% 100% 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
 :is(.play-note, .request-note) span { padding: 0 4px; background: var(--ink); white-space: nowrap; }
 :is(.play-note, .request-note) svg { flex: none; overflow: visible; }
 :is(.play-note, .request-note) path { fill: none; stroke: var(--paper); stroke-width: 2; }
@@ -177,7 +253,9 @@ body {
   visibility: hidden;
 }
 
-.request-note.is-shown { visibility: visible; animation: switch-on 1ms step-start 700ms forwards; }
+.request-note.is-shown { visibility: visible; opacity: 1; }
+.request-note.is-shown span { animation: box-draw 260ms cubic-bezier(0.2, 0.7, 0.3, 1) 700ms both; }
+.request-note.is-shown svg { animation: arrow-draw 300ms steps(6) 920ms both; }
 
 /* the setlist itself: the other songs, each its own little box, switching on upward from the button */
 .setlist {
@@ -206,15 +284,13 @@ body {
   border: 2px solid var(--paper);
   background: var(--ink);
   color: var(--paper);
-  font-family: var(--mono);
-  font-size: 12px;
+  font-size: 14px;
   text-align: left;
   cursor: pointer;
 }
 
 .setlist button:hover,
 .setlist button:focus-visible { background: var(--paper); color: var(--ink); outline: none; }
-.setlist-fav { flex: none; font-size: 10px; opacity: 0.7; }
 
 /* ── labels with leader lines ── */
 .leaders,
@@ -233,6 +309,8 @@ body {
 .leaders .is-hot line { stroke-dasharray: none; }
 .leaders .is-behind { opacity: 0.3; }
 
+
+
 .tag {
   position: absolute;
   top: 0;
@@ -240,7 +318,7 @@ body {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  padding: 4px 9px 5px;
+  padding: 7px 13px 8px;
   border: 2px solid var(--paper);
   background: var(--ink);
   color: var(--paper);
@@ -252,7 +330,7 @@ body {
 }
 
 .tag-fig { font-family: var(--mono); font-size: 10px; opacity: 0.75; }
-.tag-label { font-size: 19px; font-weight: 500; line-height: 1.15; letter-spacing: -0.02em; }
+.tag-label { font-size: 18px; line-height: 1.1; }
 .tag.is-hot,
 .tag:focus-visible { background: var(--paper); color: var(--ink); outline: none; }
 .tag { transition: opacity 150ms ease; }
@@ -293,20 +371,20 @@ body {
   letter-spacing: 0.02em;
   opacity: 0.7;
 }
+/* a caption, not the first word of the title: "↳ the strings" over "work." */
+.read-fig::before { content: '↳'; margin-right: 0.6em; }
 
 .read-title {
   margin: 0 0 22px;
-  font-family: var(--sans);
-  font-weight: 500;
-  font-size: clamp(48px, 6vw, 84px);
+  font-size: clamp(50px, 6.2vw, 88px);
   line-height: 0.95;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.01em;
   text-wrap: balance;
 }
 
 .read-body { font-family: var(--mono); font-size: 14px; line-height: 1.7; }
 .read-body p { margin: 0 0 14px; max-width: 46ch; }
-.aside { font-style: italic; opacity: 0.7; }
+.aside { font-family: var(--display); font-size: 17px; font-style: italic; line-height: 1.45; opacity: 0.75; }
 .ph { font-style: italic; text-decoration: underline dotted; text-underline-offset: 3px; opacity: 0.65; }
 
 .rows { margin: 4px 0 18px; padding: 0; list-style: none; border-top: 2px solid var(--paper); }
@@ -321,7 +399,7 @@ body {
 
 .row-k { font-size: 13px; opacity: 0.75; padding-top: 3px; }
 .row-v { min-width: 0; }
-.row-v b { display: block; font-family: var(--sans); font-weight: 500; font-size: 22px; line-height: 1.2; letter-spacing: -0.02em; }
+.row-v b { display: block; font-family: var(--display); font-weight: 400; font-size: 24px; line-height: 1.15; }
 .row-v i { display: block; opacity: 0.85; }
 
 
@@ -361,12 +439,11 @@ body {
 
 /* pointing at a row writes its character on the lid; the character inverts while it's there */
 .glyph-row { cursor: default; outline: none; }
-.glyph-row:hover .glyph,
-.glyph-row:focus-visible .glyph,
-.glyph-row.is-pinned .glyph { background: var(--paper); color: var(--ink); }
+/* hovering a character writes it on the lid without boxing it here; only keyboard focus marks the row */
+.glyph-row:focus-visible .glyph { background: var(--paper); color: var(--ink); }
 .glyph-def { min-width: 0; }
-.glyph-def b { font-family: var(--sans); font-weight: 500; font-size: 22px; letter-spacing: -0.02em; margin-right: 10px; }
-.glyph-def i { font-size: 12px; opacity: 0.6; }
+.glyph-def b { font-family: var(--display); font-weight: 400; font-size: 26px; margin-right: 10px; }
+.glyph-def i { font-family: var(--display); font-size: 15px; opacity: 0.6; }
 .glyph-def span { display: block; margin-top: 4px; font-size: 13px; line-height: 1.6; opacity: 0.85; }
 
 .say { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; }
@@ -405,7 +482,7 @@ body {
   cursor: pointer;
 }
 
-.folds button b { font-family: var(--sans); font-weight: 500; font-size: 20px; letter-spacing: -0.02em; }
+.folds button b { font-family: var(--display); font-weight: 400; font-size: 22px; }
 .folds button:hover b,
 .folds button:focus-visible b { text-decoration: underline; text-underline-offset: 4px; }
 .folds button:focus-visible { outline: 1px dashed var(--paper); outline-offset: 2px; }
@@ -429,10 +506,9 @@ body {
   margin: 3px 0;
   padding: 0 6px;
   color: var(--paper);
-  font-family: var(--sans);
-  font-weight: 500;
-  font-size: 32px;
-  letter-spacing: -0.03em;
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: 34px;
   text-decoration: none;
 }
 
@@ -440,8 +516,8 @@ body {
 .read-links a:focus-visible { background: var(--paper); color: var(--ink); outline: none; }
 .read-email { margin-top: 10px; user-select: all; }
 
-/* the reveal: the fig. line appears, the title's letters switch on in a scattered order,
-   then each line of the body wipes in from the left in hard steps */
+/* the darkroom's reveal: the marking appears, the title's letters switch on in a scattered order. (A section's page
+   comes up through the dither dots instead, from DitherPiano; the overrides below turn this off there) */
 .read-fig,
 .read-title span { opacity: 0; }
 
@@ -450,7 +526,25 @@ body {
 .read-body > ul > li { clip-path: inset(0 100% 0 0); }
 
 .is-shown .read-fig { animation: switch-on 1ms step-start 40ms forwards; }
-.is-shown .read-title span { animation: switch-on 1ms step-start forwards; animation-delay: calc(120ms + var(--d, 0ms)); }
+.is-shown .read-title span {
+  animation: switch-on 1ms step-start forwards, develop 520ms linear both;
+  animation-delay: calc(120ms + var(--d, 0ms));
+}
+
+/* each letter of a title comes in through Redaction's pixel cuts, blockiest first, like a print developing */
+@keyframes develop {
+  0% { font-family: 'Redaction 100', 'Redaction 20', serif; }
+  45% { font-family: 'Redaction 50', 'Redaction 20', serif; }
+  100% { font-family: 'Redaction 20', serif; }
+}
+/* in colour, a title develops all the way, to plain Redaction */
+@keyframes develop-colour {
+  0% { font-family: 'Redaction 100', 'Redaction', serif; }
+  35% { font-family: 'Redaction 50', 'Redaction', serif; }
+  65% { font-family: 'Redaction 20', 'Redaction', serif; }
+  100% { font-family: 'Redaction', serif; }
+}
+.is-colour .is-shown .read-title span { animation-name: switch-on, develop-colour; }
 
 .is-shown .read-body > p,
 .is-shown .read-body > figure,
@@ -459,12 +553,16 @@ body {
   animation-delay: calc(420ms + var(--i, 0) * 70ms);
 }
 
+.reading :is(.read-fig, .read-title span) { opacity: 1; animation: none; }
+.reading .read-body > :is(p, figure),
+.reading .read-body > ul > li { clip-path: none; animation: none; }
+
 @keyframes switch-on { to { opacity: 1; } }
 @keyframes wipe-in { to { clip-path: inset(0 0 0 0); } }
 
 /* ── the bench camera: its own label on the close-up, and the way into the darkroom ── */
 .cam-callout { position: fixed; inset: 0; z-index: 25; pointer-events: none; opacity: 0; visibility: hidden; }
-.cam-callout.is-on { visibility: visible; animation: switch-on 1ms step-start 1100ms forwards; }
+.cam-callout.is-on { visibility: visible; opacity: 1; } /* drawn in from the frame loop (DitherPiano) */
 .cam-leader { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .cam-leader line { stroke: var(--paper); stroke-width: 2; shape-rendering: crispEdges; stroke-dasharray: 4 4; }
 .cam-leader rect { fill: var(--paper); shape-rendering: crispEdges; }
@@ -682,7 +780,7 @@ body {
 .nb-turn:focus-visible { background: var(--ink); color: var(--paper); outline: none; }
 .nb-opening { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .nb-label { margin: 0 0 4px; font-family: var(--mono); font-size: 11px; opacity: 0.7; }
-.nb-title { margin: 0 0 12px; font-family: var(--sans); font-size: 21px; font-weight: 500; line-height: 1.15; letter-spacing: -0.02em; }
+.nb-title { margin: 0 0 12px; font-family: var(--display); font-size: 23px; font-weight: 400; line-height: 1.15; }
 .nb-photo { display: flex; flex: 1; flex-direction: column; min-height: 0; margin: 0; }
 .nb-photo canvas { flex: 1; width: 100%; min-height: 0; image-rendering: pixelated; }
 .nb-photo figcaption { margin-top: 6px; font-family: var(--mono); font-size: 10px; opacity: 0.7; }
@@ -694,6 +792,117 @@ body {
 .toc .fold-mark { font-family: var(--mono); font-size: 11px; opacity: 0.7; }
 .toc li.is-open b { text-decoration: underline; text-underline-offset: 4px; }
 .toc li.is-open .fold-mark { opacity: 1; }
+
+/* ── a thought, read off the music desk (Sheet.tsx): real text laid over the desk's left-hand page, which first shows
+   the étude's staves, spreading into the lines the words sit on ── */
+.sheet {
+  /* one line of the writing, and the rule under it */
+  --line: 22px;
+  --rule: rgb(27 26 29 / 16%);
+  --sheet-paper: var(--paper);
+  --sheet-ink: var(--ink);
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 20;
+  overflow: hidden;
+  background: var(--sheet-paper);
+  color: var(--sheet-ink);
+  transform-origin: 0 0;
+  visibility: hidden;
+}
+
+.sheet.is-shown { visibility: visible; }
+.sheet-staves { position: absolute; inset: 0; pointer-events: none; }
+.sheet-staves i { position: absolute; right: 7%; left: 7%; height: 2px; background: var(--ink); }
+
+.sheet-scroll {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  padding: 9% 10% 12%;
+  outline: none;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  touch-action: pan-y;
+}
+
+.sheet-scroll::-webkit-scrollbar { display: none; }
+
+.sheet-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 9%;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.2;
+  opacity: 0.7;
+}
+
+.sheet-title {
+  margin: 0 0 7%;
+  font-family: var(--display);
+  font-size: clamp(26px, 4.4vh, 42px);
+  font-weight: 400;
+  line-height: 1.08;
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* ruled: a rule under every line, drawn behind the writing so the two scroll together. Everything in here is a
+   whole number of lines tall (pictures are padded out from Sheet.tsx), so the writing never drifts off them */
+.sheet-body {
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: var(--line);
+  background-image: linear-gradient(to bottom, transparent calc(var(--line) - 1px), var(--rule) calc(var(--line) - 1px));
+  background-size: 100% var(--line);
+}
+
+.sheet-body p { margin: 0 0 var(--line); }
+.sheet-body h3 { margin: var(--line) 0 0; font-family: var(--display); font-size: 20px; font-weight: 400; line-height: var(--line); }
+.sheet-body > h3:first-child { margin-top: 0; }
+.sheet-body a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.sheet-body a:hover { background: var(--sheet-ink); color: var(--sheet-paper); text-decoration: none; }
+
+.sheet-fig { margin: 0 0 var(--line); background: var(--sheet-paper); }
+.sheet-fig :is(canvas, img) { display: block; width: 100%; height: auto; }
+.sheet-fig canvas { image-rendering: pixelated; }
+.sheet-fig figcaption { font-size: 11px; opacity: 0.7; }
+
+/* a tier list: the tier in a solid square, what's in it as boxes beside it; each row two lines tall (more if
+   it wraps), drawn with shadows rather than borders so nothing knocks it off the rules */
+.sheet-tiers { margin: 0 0 var(--line); background: var(--sheet-paper); box-shadow: inset 0 0 0 1px var(--sheet-ink); }
+.sheet-tier { display: grid; grid-template-columns: calc(var(--line) * 2) 1fr; }
+.sheet-tier + .sheet-tier { box-shadow: inset 0 1px 0 var(--sheet-ink); }
+
+.sheet-tier b {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--sheet-ink);
+  color: var(--sheet-paper);
+  font-family: var(--display);
+  font-size: 24px;
+  font-weight: 400;
+}
+
+.sheet-tier span {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 0 6px;
+  box-sizing: border-box;
+  min-height: calc(var(--line) * 2);
+  padding: calc(var(--line) / 2) 10px;
+}
+
+.sheet-tier i { padding: 0 7px; font-style: normal; box-shadow: inset 0 0 0 1px var(--rule); }
+
+/* while a thought's being read, the list has gone (DitherPiano dissolves it) and mustn't take clicks */
+.has-sheet .reading { pointer-events: none; }
+
 
 /* ── the first-visit intro: sand on a plate covers the piano and settles into it, so everything waits; then the labels
    switch on in turn ── */
@@ -714,17 +923,17 @@ body {
 .is-intro .play-note,
 .is-intro .setlist-anchor,
 .is-intro .mute { opacity: 0; pointer-events: none; }
-.is-lit .tag { animation: label-on 160ms linear both; animation-delay: calc(var(--k, 0) * 110ms); }
-.is-lit .leaders { animation: label-on 160ms linear both; }
-.is-lit .play,
-.is-lit .setlist-anchor,
-.is-lit .mute { animation: label-on 160ms linear 760ms both; }
-
-@keyframes label-on {
-  0%,
-  60% { opacity: 0; }
-  100% { opacity: 1; }
+/* (the labels draw themselves in from DitherPiano's frame loop: dot, leader, box, then words) */
+/* the buttons in the corner are drawn out left to right after them, the way the labels' boxes are */
+@keyframes box-draw {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
 }
+.is-lit .setlist-anchor,
+.is-lit .play,
+.is-lit .mute { animation: box-draw 280ms cubic-bezier(0.2, 0.7, 0.3, 1) 1150ms both; }
+.is-lit .play { animation-delay: 1230ms; }
+.is-lit .mute { animation-delay: 1460ms; }
 
 @keyframes label-off {
   0%,
@@ -740,9 +949,7 @@ body {
   z-index: 40;
   margin: 0;
   color: var(--paper);
-  font-family: var(--mono);
-  font-size: 12px;
-  letter-spacing: 0.04em;
+  font-size: 14px;
   opacity: 0;
   pointer-events: none;
 }
@@ -762,11 +969,14 @@ body {
 /* ── narrow screens ── */
 .is-narrow .tag-fig { display: none; }
 .is-narrow .tag-label { font-size: 15px; }
-.is-narrow .tag { padding: 2px 6px 3px; }
+.is-narrow .tag { padding: 5px 9px 6px; }
 .is-narrow .deck { right: 12px; bottom: 12px; max-width: calc(100vw - 24px); }
 .is-narrow .setlist { max-width: calc(100vw - 24px); }
-.is-narrow .play-note { right: 52px; bottom: 44px; font-size: 11px; }
+/* on a phone the notes sit right on top of what they mean, with no arrows */
+.is-narrow :is(.play-note, .request-note) svg { display: none; }
+.is-narrow .play-note { right: 46px; bottom: 46px; font-size: 11px; }
 .is-narrow .play-note span { max-width: 160px; white-space: normal; text-align: right; }
+.is-narrow .request-note { right: 0; bottom: calc(100% + 6px); font-size: 11px; }
 .is-narrow .darkroom { padding: 60px 20px 80px; }
 .is-narrow .prints-window { margin: 24px 0 0; overflow: visible; }
 .is-narrow .prints { flex-direction: column; align-items: center; gap: 40px; width: auto; padding: 0; }
@@ -789,7 +999,7 @@ body {
   transform: none;
 }
 
-.is-narrow .read-title { font-size: 46px; margin-bottom: 16px; }
+.is-narrow .read-title { font-size: 50px; margin-bottom: 16px; }
 .is-narrow .read-links a { font-size: 26px; }
 .is-narrow .fold-body { padding-left: 0; }
 .is-narrow .glyph { font-size: 52px; }
@@ -808,6 +1018,7 @@ body {
   .is-shown .print.is-seen { animation: none; }
   .is-shown .print.is-seen .print-cap { animation: none; opacity: 1; }
   .setlist-toggle.is-fresh { animation: none; }
+  .concert-on { animation: none; }
   .setlist li { animation: none; opacity: 1; }
 }
 
@@ -827,7 +1038,7 @@ body {
 /* worn ink on the type (filter lives in public/index.html) */
 .tags, .reading, .deck, .visitor-stamp { filter: url(#ink); }
 
-/* ── house lights: the lamp's cord turns the whole page over to a plain, full-colour site. The two colours are
+/* ── the meadow: blowing the dandelion turns the whole page over to a plain, full-colour site. The two colours are
    registered so they can fade between rather than snap ── */
 @property --ink { syntax: '<color>'; inherits: true; initial-value: #1b1a1d; }
 @property --paper { syntax: '<color>'; inherits: true; initial-value: #ece8de; }
@@ -840,6 +1051,7 @@ body {
 }
 
 .onebit.is-colour {
+  --display: 'Redaction', 'Name Han', Georgia, serif;
   --ink: #faf8f4;
   --paper: #1f1d1b;
   --card: rgb(250 248 244 / 84%);
@@ -849,7 +1061,7 @@ body {
 .is-colour :is(.tags, .reading, .deck, .visitor-stamp) { filter: none; }
 
 /* cards instead of 1-bit boxes: thin borders, rounded corners, a soft shadow, frosted over the room */
-.is-colour :is(.tag, .play, .setlist-toggle, .concert-on, .setlist button, .say-it, .visitor-stamp) {
+.is-colour :is(.tag, .say-it, .visitor-stamp) {
   border-width: 1px;
   border-color: var(--line);
   border-radius: 10px;
@@ -858,7 +1070,7 @@ body {
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
 }
-.is-colour :is(.tag.is-hot, .tag:focus-visible, .play.is-on, .say-it:hover, .say-it.is-speaking) {
+.is-colour :is(.tag.is-hot, .tag:focus-visible, .say-it:hover, .say-it.is-speaking) {
   background: var(--paper);
   color: var(--ink);
 }
@@ -875,6 +1087,10 @@ body {
   backdrop-filter: blur(16px);
 }
 .is-colour .read-body { font-family: var(--sans); font-size: 15px; }
+/* a thought's page stays paper-coloured in the meadow, as the page under it is */
+.is-colour .sheet { --line: 26px; --rule: rgb(31 29 27 / 12%); --sheet-paper: #f6f1e6; --sheet-ink: #1f1d1b; }
+.is-colour .sheet-staves i { height: 1px; background: #1f1d1b; }
+.is-colour .sheet-body { font-family: var(--sans); font-size: 15px; }
 .is-colour :is(.rows, .glyphs, .folds) { border-top: 1px solid var(--line); }
 .is-colour :is(.rows li, .glyphs li, .folds li) { border-bottom: 1px solid var(--line); }
 .is-colour .glyph { border-radius: 8px; }
@@ -898,6 +1114,32 @@ body {
 .mute:hover,
 .mute:focus-visible { background: var(--paper); color: var(--ink); outline: none; }
 .mute.is-muted svg { opacity: 0.6; }
-.is-colour .mute { margin-left: 6px; border-width: 1px; border-color: var(--line); border-radius: 10px; background: var(--card); box-shadow: 0 6px 20px rgb(40 30 20 / 14%); }
-.is-colour .mute:hover { background: var(--paper); color: var(--ink); }
+
+/* the player keeps its 1-bit layout in colour (one joined strip, the setlist a stack of boxes above it) but is drawn
+   like the other colour cards: hairline borders, soft corners on the outside, frosted, and without the margin notes (curr fav, taking requests) */
+.is-colour :is(.play-note, .request-note) { display: none; }
+.is-colour .deck :is(.setlist-toggle, .play, .mute, .concert-on),
+.is-colour .setlist button {
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--paper);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.is-colour .deck { filter: drop-shadow(0 6px 14px rgb(40 30 20 / 12%)); }
+.is-colour .deck .setlist-anchor { margin-right: -1px; }
+.is-colour .deck .mute { margin-left: -1px; }
+/* outer corners only: the strip's two ends round off, the joins stay square */
+.is-colour .deck .setlist-toggle { border-radius: 10px 0 0 10px; }
+.is-colour .deck .play { border-radius: 10px 0 0 10px; }
+.is-colour .deck .setlist-anchor ~ .play { border-radius: 0; }
+.is-colour .deck .mute { border-radius: 0 10px 10px 0; }
+.is-colour .deck .concert-on,
+.is-colour .setlist button { border-radius: 10px; }
+.is-colour .deck :is(.setlist-toggle, .play, .mute, .concert-on):is(:hover, :focus-visible),
+.is-colour .deck .setlist-toggle.is-open,
+.is-colour .setlist button:is(:hover, :focus-visible) { background: rgb(236 231 222 / 94%); color: var(--paper); }
+/* playing shows in the icon rather than a filled box */
+.is-colour .deck .play.is-on { background: var(--card); color: var(--paper); }
+.is-colour .deck .play.is-on .play-icon { color: #8a6430; }
 .is-concert .mute { opacity: 0; pointer-events: none; }

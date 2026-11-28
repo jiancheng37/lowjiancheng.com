@@ -1,6 +1,6 @@
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { GlyphKey } from './nameDots';
-import { createPianoScene, FrameInfo, PartId, PART_IDS, PianoScene, ScreenPoint, SongTrack } from './scene';
+import { createPianoScene, FrameInfo, PartId, PART_IDS, PianoScene, ScreenPoint, SocialKind, SongTrack } from './scene';
 import { developPhoto, STILL } from './dither';
 import { GALLERY, Photo } from './gallery';
 import { BookContext, dissolve, layoutNotebook, NotebookPageView, quadTransform, setDotMask } from './Notebook';
@@ -9,22 +9,48 @@ import { createPianoSound } from './pianoSound';
 import { playSand, SandRun } from './sand';
 import { counterDigits, useVisitor } from './visitor';
 import { THOUGHTS } from './thoughts';
+import { hideSheet, revealSheet, SheetPage, slugOf } from './Sheet';
 
 /* ──────────────────────────────────────────────────────────────────────────
    1-bit piano. Every part of the instrument is a page; the camera flies in,
    then the words for that part dither in beside it.
    ────────────────────────────────────────────────────────────────────────── */
 
-type Section = { id: PartId; label: string; fig: string; part: string };
+/* file: what each part is, written the way a file is named (on its label); part: the piano part, named over the
+   section's title */
+type Section = { id: PartId; label: string; file: string; part: string };
 
 const SECTIONS: Section[] = [
-  { id: 'about', label: 'about me', fig: 'a', part: 'the keys' },
-  { id: 'name', label: 'the name', fig: 'f', part: 'the lid' },
-  { id: 'work', label: 'work', fig: 'b', part: 'the strings' },
-  { id: 'thoughts', label: 'thoughts', fig: 'c', part: 'the music desk' },
-  { id: 'off', label: 'off the keys', fig: 'd', part: 'the bench' },
-  { id: 'socials', label: 'socials', fig: 'e', part: 'the metronome' },
+  { id: 'about', label: 'about me', file: 'keys.midi', part: 'the keys' },
+  { id: 'name', label: 'the name', file: 'lid.sig', part: 'the lid' },
+  { id: 'work', label: 'work', file: 'strings.log', part: 'the strings' },
+  { id: 'thoughts', label: 'thoughts', file: 'desk.txt', part: 'the music desk' },
+  { id: 'off', label: 'off the keys', file: 'bench.jpg', part: 'the bench' },
+  { id: 'socials', label: 'socials', file: 'metronome.bpm', part: 'the metronome' },
 ];
+/* the labels drawing themselves in, one after another in this order: the dot lands on the part, the leader runs out
+   to where the box goes, the box is drawn out from that end, and its words come up through the dots */
+const LABEL_ORDER: Record<string, number> = Object.fromEntries(SECTIONS.map((s, k) => [s.id, k]));
+const LABEL_STAGGER = 120;
+const LABEL_DRAW = 900; // one label, start to finish (ms)
+const along = (t: number, from: number, len: number) => Math.min(1, Math.max(0, (t - from) / len));
+/* how far along a label's drawing-in is, t ms after it starts (pace below 1 hurries it): dot, leader, box, words */
+type LabelDraw = { landed: boolean; reach: number; drawn: number; ink: number };
+const DRAWN: LabelDraw = { landed: true, reach: 1, drawn: 1, ink: 16 };
+const labelDraw = (t: number, pace = 1): LabelDraw => {
+  const r = along(t, 60 * pace, 300 * pace);
+  return {
+    landed: t >= 0,
+    reach: r * r * (3 - 2 * r),
+    drawn: 1 - (1 - along(t, 340 * pace, 260 * pace)) ** 3,
+    ink: Math.round(along(t, 560 * pace, 340 * pace) * 16),
+  };
+};
+/* the bench close-up's two labels (the notebook's, then the camera's) draw in the same way, a little quicker, as
+   soon as the camera has landed */
+const CALLOUT_PACE = 0.7;
+const CALLOUT_DELAY = 80;
+const CALLOUT_STAGGER = 110;
 /* the setlist. blue comes first and is what the button starts on; the rest open up once blue has been played.
    Each needs public/song/<id>.mp3 and its transcription public/song/<id>.json */
 type Song = { id: string; title: string; by: string };
@@ -70,6 +96,27 @@ const OFFSETS: Record<PartId, [number, number, number, number]> = {
 const StringsContext = React.createContext<(index: number | null) => void>(() => undefined);
 /* the name page's dictionary rows write their character onto the lid */
 const GlyphContext = React.createContext<(key: GlyphKey | null) => void>(() => undefined);
+/* the socials page's links bring their mark up on the metronome's weight */
+const SocialContext = React.createContext<(kind: SocialKind | null) => void>(() => undefined);
+
+/* a social link: opens in a new tab; pointing at it (or focusing it) shows its mark on the weight */
+const SocialLink: React.FC<{ kind: SocialKind; href: string; children: React.ReactNode }> = ({ kind, href, children }) => {
+  const show = useContext(SocialContext);
+  useEffect(() => () => show(null), [show]);
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onPointerEnter={(e) => e.pointerType === 'mouse' && show(kind)}
+      onPointerLeave={(e) => e.pointerType === 'mouse' && show(null)}
+      onFocus={() => show(kind)}
+      onBlur={() => show(null)}
+    >
+      {children}
+    </a>
+  );
+};
 
 /* a dictionary row: pointing at it (or focusing it) writes the character on the lid; on touch, a tap pins it
    there until tapped again */
@@ -164,68 +211,30 @@ const SayIt: React.FC = () => {
   );
 };
 
-/* a list of entries that each open in place: a small key on the left, a title,
-   and a body that wipes in underneath */
-type Fold = {
-  id: string;
-  k: string;
-  title: string;
-  body: string;
-};
+/* the thoughts: picking one reads it off the music desk (Sheet.tsx) */
+const ThoughtsContext = React.createContext<(index: number) => void>(() => undefined);
 
-const Folds: React.FC<{ items: Fold[] }> = ({ items }) => {
-  const [open, setOpen] = useState<number | null>(null);
-  const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
-
-  /* if the opened entry runs past the bottom of the reading column, bring its top into view */
-  useEffect(() => {
-    if (open === null) return;
-    const li = itemRefs.current[open];
-    const box = li?.closest('.reading') as HTMLElement | null;
-    if (!li || !box) return;
-    const r = li.getBoundingClientRect();
-    const b = box.getBoundingClientRect();
-    if (r.bottom <= b.bottom) return;
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    box.scrollTo({ top: box.scrollTop + r.top - b.top - 12, behavior: still ? 'auto' : 'smooth' });
-  }, [open]);
-
+const Thoughts: React.FC = () => {
+  const open = useContext(ThoughtsContext);
   return (
-    <ul className="folds">
-      {items.map((t, i) => {
-        const isOpen = open === i;
-        const draft = t.title.startsWith('[');
-        return (
-          <li key={t.id} ref={(el) => (itemRefs.current[i] = el)} className={isOpen ? 'is-open' : ''}>
-            <button type="button" onClick={() => setOpen(isOpen ? null : i)} aria-expanded={isOpen}>
-              <span className="row-k">{t.k}</span>
-              <b className={draft ? 'ph' : undefined}>{t.title}</b>
+    <>
+      <p>notes to myself, written in public. short and unpolished.</p>
+      <ul className="folds toc">
+        {THOUGHTS.map((t, i) => (
+          <li key={`${t.date}-${t.title}`}>
+            <button type="button" onClick={() => open(i)}>
+              <span className="row-k">{t.date}</span>
+              <b className={t.title.startsWith('[') ? 'ph' : undefined}>{t.title}</b>
               <span className="fold-mark" aria-hidden="true">
-                {isOpen ? '−' : '+'}
+                →
               </span>
             </button>
-            {isOpen && (
-              <div className="fold-body">
-                {t.body.split(/\n\n+/).map((para) => (
-                  <p key={para.slice(0, 40)} className={para.startsWith('[') ? 'ph-block' : undefined}>
-                    {para}
-                  </p>
-                ))}
-              </div>
-            )}
           </li>
-        );
-      })}
-    </ul>
+        ))}
+      </ul>
+    </>
   );
 };
-
-const Thoughts: React.FC = () => (
-  <>
-    <p>notes to myself, written in public. short and unpolished.</p>
-    <Folds items={THOUGHTS.map((t) => ({ id: `${t.date}-${t.title}`, k: t.date, title: t.title, body: t.body }))} />
-  </>
-);
 
 /* off the keys: the list is the contents page of the notebook on the bench. Pick one and the book opens to it */
 const OffTheKeys: React.FC = () => {
@@ -359,17 +368,21 @@ const PAGES: Record<PartId, { title: string; body: React.ReactNode }> = {
         <p>always up for a duet.</p>
         <ul className="read-links">
           <li>
-            <a href="mailto:lowjiancheng3773@gmail.com">→ email</a>
+            {/* a mail link can't open in a tab of its own, so this starts a message in Gmail; the address is
+                printed below for anyone using something else */}
+            <SocialLink kind="email" href="https://mail.google.com/mail/?view=cm&fs=1&to=lowjiancheng3773@gmail.com">
+              → email
+            </SocialLink>
           </li>
           <li>
-            <a href="https://linkedin.com/in/lowjc" target="_blank" rel="noopener noreferrer">
+            <SocialLink kind="linkedin" href="https://linkedin.com/in/lowjc">
               → linkedin
-            </a>
+            </SocialLink>
           </li>
           <li>
-            <a href="https://github.com/jiancheng37" target="_blank" rel="noopener noreferrer">
+            <SocialLink kind="github" href="https://github.com/jiancheng37">
               → github
-            </a>
+            </SocialLink>
           </li>
         </ul>
         <p className="aside read-email">lowjiancheng3773@gmail.com</p>
@@ -581,7 +594,7 @@ const Darkroom: React.FC<{ developing: boolean; dot: number; narrow: boolean; on
         ×
       </button>
       <header>
-        <p className="read-fig">fig. g — the camera</p>
+        <p className="read-fig">the camera</p>
         <DitherTitle
           key={lit ? 'light' : 'dark'}
           text={lit ? 'lightroom.' : 'darkroom.'}
@@ -614,20 +627,12 @@ type Room = 'closed' | 'entering' | 'open' | 'leaving' | 'returning';
 type BookState = 'closed' | 'opening' | 'open' | 'turning' | 'closing';
 type Box = { x: number; y: number; w: number; h: number };
 
-/* the intro plays once per browser, on arrival at the overview (not on a link straight into a section), and never
-   for people who've asked for less motion. Add ?intro to the address to see it again */
-const wantsIntro = () => {
-  if (STILL) return false;
-  if (new URLSearchParams(window.location.search).has('intro')) return true;
-  try {
-    return !window.localStorage.getItem('jc-intro');
-  } catch {
-    return true;
-  }
-};
+/* the intro plays on every arrival at the overview (not on a link straight into a section), and never for people
+   who've asked for less motion */
+const wantsIntro = () => !STILL;
 
 const fromHash = (): PartId | null => {
-  const h = window.location.hash.replace('#', '') as PartId;
+  const h = window.location.hash.replace('#', '').split('/')[0] as PartId;
   return PART_IDS.includes(h) ? h : null;
 };
 const introAtStart = () => window.location.hash !== '#gallery' && !fromHash() && wantsIntro();
@@ -638,6 +643,21 @@ const DitherPiano: React.FC = () => {
   const labelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const lineRefs = useRef<Record<string, SVGLineElement | null>>({});
   const dotRefs = useRef<Record<string, SVGRectElement | null>>({});
+  /* when the labels started drawing themselves in (null: they're simply there), and each one's words' dot level */
+  const labelsIn = useRef<number | null>(null);
+  const labelInk = useRef<Record<string, number>>({});
+  /* the same for the bench close-up's two labels (null while they're off) */
+  const calloutsIn = useRef<number | null>(null);
+  const calloutInk = useRef<Record<string, number>>({});
+
+  /* a title develops through Redaction's pixel cuts (onebit.css); fetch them now, as nothing else on the page uses
+     them, so the first title opened doesn't flash past in the fallback serif. Plain Redaction too, upright and
+     italic, which everything switches to in colour */
+  useEffect(() => {
+    ['48px "Redaction 100"', '48px "Redaction 50"', '48px "Redaction"', 'italic 48px "Redaction"'].forEach((font) => {
+      document.fonts?.load(font).catch(() => undefined);
+    });
+  }, []);
   const bodyRef = useRef<HTMLDivElement>(null);
   const points = useRef<Record<PartId, ScreenPoint> | null>(null);
   const lastMidi = useRef<number | null>(null);
@@ -660,7 +680,6 @@ const DitherPiano: React.FC = () => {
   const [played, setPlayed] = useState(false); // once pressed, the note pointing at the button goes away
   /* concert mode: while a song plays, the camera settles on the keys and everything else gets out of the way */
   const [concert, setConcert] = useState(false);
-  const [concertHint, setConcertHint] = useState(false);
   const playingRef = useRef(false);
   playingRef.current = playing;
   useEffect(() => {
@@ -691,8 +710,9 @@ const DitherPiano: React.FC = () => {
   const [room, setRoom] = useState<Room>('closed');
   const [developing, setDeveloping] = useState(false);
   const [camHover, setCamHover] = useState(false);
-  /* the house lamp, up out of shot: hovering its cord, and whether its lights are on (the page in colour) */
-  const [lampHover, setLampHover] = useState(false);
+  /* the dandelion, out of shot until the camera backs off: hovering it, and whether it's been blown (the page in
+     colour, out in the meadow) */
+  const [dandelionHover, setDandelionHover] = useState(false);
   const [colour, setColour] = useState(false);
   const [turning, setTurning] = useState(false);
   const roomRef = useRef(room);
@@ -723,6 +743,15 @@ const DitherPiano: React.FC = () => {
   const [landed, setLanded] = useState(0);
   const [leafSide, setLeafSide] = useState<'front' | 'back' | null>(null);
   const [revealing, setRevealing] = useState(false);
+  /* a thought being read off the music desk: which, and how far along. opening: the camera's on its way;
+     revealing: the page is coming up over the desk's; swapping: the page is going, for another; closing: going
+     back to the desk */
+  type SheetState = 'opening' | 'revealing' | 'open' | 'swapping' | 'closing';
+  const [sheet, setSheet] = useState<{ index: number; state: SheetState } | null>(null);
+  const sheetRef = useRef(sheet);
+  sheetRef.current = sheet;
+  const sheetPageRef = useRef<HTMLDivElement>(null);
+  const readingRef = useRef<HTMLElement>(null);
   const landedRef = useRef(0);
   const leafSideRef = useRef<'front' | 'back' | null>(null);
   const bookTagRef = useRef<HTMLButtonElement>(null);
@@ -800,29 +829,81 @@ const DitherPiano: React.FC = () => {
           }
         }
       }
-      placed.forEach(({ id, p, dx, lx: rawLx, ly: rawLy }) => {
+      const now = performance.now();
+      const drawing = labelsIn.current;
+      if (drawing !== null && now - drawing > LABEL_DRAW + (SECTIONS.length - 1) * LABEL_STAGGER) labelsIn.current = null;
+      placed.forEach(({ id, p, dx, lx: rawLx, ly: rawLy, lw }) => {
         const lx = snap(rawLx);
         const ly = snap(rawLy);
+        /* how far along this label's drawing is: dot, then leader, then box, then words */
+        const { landed, reach, drawn, ink } =
+          labelsIn.current === null ? DRAWN : labelDraw(now - labelsIn.current - (LABEL_ORDER[id] ?? 0) * LABEL_STAGGER);
         const label = labelRefs.current[id];
         if (label) {
           label.style.transform = `translate(${lx}px, ${ly}px) translate(${dx < 0 ? '-100%' : '0'}, -50%)`;
           label.style.visibility = p.visible ? 'visible' : 'hidden';
           label.classList.toggle('is-behind', info.behind[id]);
+          /* drawn out from the end the leader meets, a dot at a time */
+          const hide = drawn <= 0 ? '100%' : `${Math.min(lw, snap((1 - drawn) * lw))}px`;
+          label.style.clipPath = drawn >= 1 ? '' : dx < 0 ? `inset(0 0 0 ${hide})` : `inset(0 ${hide} 0 0)`;
+          if (labelInk.current[id] !== ink) {
+            labelInk.current[id] = ink;
+            Array.from(label.children).forEach((c) => setDotMask(c as HTMLElement, ink));
+          }
         }
         const line = lineRefs.current[id];
         line?.parentElement?.classList.toggle('is-behind', info.behind[id]);
         if (line) {
-          line.setAttribute('x1', String(snap(p.x)));
-          line.setAttribute('y1', String(snap(p.y)));
-          line.setAttribute('x2', String(lx));
-          line.setAttribute('y2', String(ly));
+          const x1 = snap(p.x);
+          const y1 = snap(p.y);
+          line.setAttribute('x1', String(x1));
+          line.setAttribute('y1', String(y1));
+          line.setAttribute('x2', String(snap(x1 + (lx - x1) * reach)));
+          line.setAttribute('y2', String(snap(y1 + (ly - y1) * reach)));
+          line.style.visibility = reach > 0 ? '' : 'hidden';
         }
         const dot = dotRefs.current[id];
         if (dot) {
           dot.setAttribute('x', String(snap(p.x) - 3));
           dot.setAttribute('y', String(snap(p.y) - 3));
+          dot.style.visibility = landed ? '' : 'hidden';
         }
       });
+      /* the bench close-up's labels: undrawn while they're off, then drawn in from the moment they come on */
+      const benchUp = !!bookTagRef.current?.parentElement?.classList.contains('is-on');
+      if (!benchUp) calloutsIn.current = null;
+      else if (calloutsIn.current === null) calloutsIn.current = STILL ? -Infinity : now + CALLOUT_DELAY;
+      const calloutAt = (k: number) =>
+        calloutsIn.current === null ? labelDraw(-1) : labelDraw(now - calloutsIn.current - k * CALLOUT_STAGGER, CALLOUT_PACE);
+      /* a callout's box drawn out from where its leader meets it (its middle on a phone, near its right end
+         otherwise), its leader run out from the dot toward that point, and its words inked to the level given */
+      const drawCallout = (
+        key: string,
+        d: LabelDraw,
+        tag: HTMLElement,
+        tw: number,
+        line: SVGLineElement | null,
+        dot: SVGRectElement | null,
+        from: { x: number; y: number },
+        to: { x: number; y: number },
+      ) => {
+        const hide = d.drawn <= 0 ? tw : Math.min(tw, snap((1 - d.drawn) * tw));
+        tag.style.clipPath = d.drawn >= 1 ? '' : n ? `inset(0 ${hide / 2}px 0 ${hide / 2}px)` : `inset(0 0 0 ${hide}px)`;
+        if (calloutInk.current[key] !== d.ink) {
+          calloutInk.current[key] = d.ink;
+          Array.from(tag.children).forEach((el) => setDotMask(el as HTMLElement, d.ink));
+        }
+        const x1 = snap(from.x);
+        const y1 = snap(from.y);
+        line?.setAttribute('x1', String(x1));
+        line?.setAttribute('y1', String(y1));
+        line?.setAttribute('x2', String(snap(x1 + (to.x - x1) * d.reach)));
+        line?.setAttribute('y2', String(snap(y1 + (to.y - y1) * d.reach)));
+        if (line) line.style.visibility = d.reach > 0 ? '' : 'hidden';
+        dot?.setAttribute('x', String(x1 - 3));
+        dot?.setAttribute('y', String(y1 - 3));
+        if (dot) dot.style.visibility = d.landed ? '' : 'hidden';
+      };
       /* 3. the camera's own label, which only shows on the bench close-up */
       const c = info.camera;
       const camTag = camTagRef.current;
@@ -835,12 +916,7 @@ const DitherPiano: React.FC = () => {
         camTag.style.transform = `translate(${tx}px, ${ty}px)`;
         camBox = { x: tx, y: ty, w: tw, h: th };
         const ex = n ? tx + tw / 2 : tx + tw - 14;
-        camLineRef.current?.setAttribute('x1', String(snap(c.x)));
-        camLineRef.current?.setAttribute('y1', String(snap(c.y)));
-        camLineRef.current?.setAttribute('x2', String(snap(ex)));
-        camLineRef.current?.setAttribute('y2', String(ty + th));
-        camDotRef.current?.setAttribute('x', String(snap(c.x) - 3));
-        camDotRef.current?.setAttribute('y', String(snap(c.y) - 3));
+        drawCallout('camera', calloutAt(1), camTag, tw, camLineRef.current, camDotRef.current, c, { x: ex, y: ty + th });
       }
       /* 4. the notebook's label, kept clear of the camera's */
       const b = info.notebook;
@@ -856,12 +932,7 @@ const DitherPiano: React.FC = () => {
         }
         bookTag.style.transform = `translate(${tx}px, ${ty}px)`;
         const ex = n ? tx + tw / 2 : tx + tw - 14;
-        bookLineRef.current?.setAttribute('x1', String(snap(b.x)));
-        bookLineRef.current?.setAttribute('y1', String(snap(b.y)));
-        bookLineRef.current?.setAttribute('x2', String(snap(ex)));
-        bookLineRef.current?.setAttribute('y2', String(ty + th));
-        bookDotRef.current?.setAttribute('x', String(snap(b.x) - 3));
-        bookDotRef.current?.setAttribute('y', String(snap(b.y) - 3));
+        drawCallout('notebook', calloutAt(0), bookTag, tw, bookLineRef.current, bookDotRef.current, b, { x: ex, y: ty + th });
       }
       /* 5. the open notebook: lay each page of text exactly over its page in the scene */
       if (info.book) {
@@ -893,6 +964,26 @@ const DitherPiano: React.FC = () => {
           setLanded(info.flicks);
         }
       }
+      /* 6. a thought's page: as big as the desk's page will be once the camera's come to rest on it, and mapped
+         onto it until then (scaled, so the writing doesn't reflow on the way). At rest it's simply put in place,
+         on whole pixels, so the type stays sharp */
+      const sp = sheetPageRef.current;
+      if (sp && info.sheet) {
+        const { quad, w, h } = info.sheet;
+        const rw = Math.round(w);
+        const rh = Math.round(h);
+        /* checked against the element itself, which may be a new one since last time */
+        if (sp.style.width !== `${rw}px` || sp.style.height !== `${rh}px`) {
+          sp.style.width = `${rw}px`;
+          sp.style.height = `${rh}px`;
+        }
+        const square =
+          Math.abs(quad[1] - quad[3]) < 0.5 &&
+          Math.abs(quad[0] - quad[6]) < 0.5 &&
+          Math.abs(quad[2] - quad[0] - rw) < 1 &&
+          Math.abs(quad[7] - quad[1] - rh) < 1;
+        sp.style.transform = square ? `translate(${Math.round(quad[0])}px, ${Math.round(quad[1])}px)` : quadTransform(rw, rh, quad);
+      }
     });
     sceneRef.current = scene;
     const onResize = () => {
@@ -922,11 +1013,7 @@ const DitherPiano: React.FC = () => {
         if (ended) return;
         ended = true;
         scene.endIntro();
-        try {
-          window.localStorage.setItem('jc-intro', '1');
-        } catch {
-          /* fine: it plays again next time */
-        }
+        labelsIn.current = performance.now();
         setIntro('lit');
         window.setTimeout(() => setIntro('off'), 1800);
       };
@@ -1031,21 +1118,14 @@ const DitherPiano: React.FC = () => {
     setListOpen(false);
     hoverPart(null);
     setConcert(true);
-    setConcertHint(true);
     sceneRef.current?.setConcert(true);
   };
 
   const leaveConcert = useCallback(() => {
+    if (!STILL) labelsIn.current = performance.now() + 700; // once the camera is most of the way home
     setConcert(false);
     sceneRef.current?.setConcert(false);
   }, []);
-
-  /* how to get out is said once, briefly, then the screen is just the piano */
-  useEffect(() => {
-    if (!concertHint) return undefined;
-    const t = window.setTimeout(() => setConcertHint(false), 3200);
-    return () => window.clearTimeout(t);
-  }, [concertHint]);
 
   /* any key leaves (the veil over the screen takes care of clicks, taps, drags and scrolls), and so does the music
      stopping, after a beat */
@@ -1228,6 +1308,7 @@ const DitherPiano: React.FC = () => {
 
   const pluckRole = useCallback((index: number | null) => sceneRef.current?.setRole(index), []);
   const writeGlyph = useCallback((key: GlyphKey | null) => sceneRef.current?.nameGlyph(key), []);
+  const showSocial = useCallback((kind: SocialKind | null) => sceneRef.current?.setSocial(kind), []);
 
   const hoverPart = useCallback((id: PartId | null) => {
     setHover(id);
@@ -1239,7 +1320,8 @@ const DitherPiano: React.FC = () => {
       hoverPart(null);
       setActive(id);
       setPhase('flying');
-      if (window.location.hash !== `#${id}`) window.history.pushState(null, '', `#${id}`);
+      const h = window.location.hash;
+      if (h !== `#${id}` && !h.startsWith(`#${id}/`)) window.history.pushState(null, '', `#${id}`);
       sceneRef.current?.flyTo(id, () => setPhase('open'));
     },
     [hoverPart],
@@ -1248,6 +1330,10 @@ const DitherPiano: React.FC = () => {
   const close = useCallback(() => {
     if (!active) return;
     sceneRef.current?.setRole(null);
+    if (sheetRef.current) {
+      sceneRef.current?.resetSheet();
+      setSheet(null);
+    }
     if (bookStateRef.current !== 'closed') {
       sceneRef.current?.resetBook();
       setPendingEntry(null);
@@ -1256,16 +1342,131 @@ const DitherPiano: React.FC = () => {
     setPhase('closing');
     if (window.location.hash) window.history.pushState(null, '', window.location.pathname);
     sceneRef.current?.flyTo(null, () => {
+      if (!STILL) labelsIn.current = performance.now();
       setPhase('home');
       setActive(null);
     });
   }, [active]);
 
+  /* a section's words come up through the dither dots, sparse to solid, the way the labels' words do: the marking,
+     the title, then each paragraph or row a beat after the one above. In colour they fade in instead. Set before the
+     first paint so nothing shows solid for a frame */
+  /* once the arrival has settled (the intro done and the labels drawn), the meadow starts building in idle moments,
+     so it's ready long before anyone finds the dandelion */
   useEffect(() => {
-    if (phase !== 'open') return;
-    const blocks = bodyRef.current?.querySelectorAll<HTMLElement>(':scope > p, :scope > figure, :scope > ul > li') ?? [];
-    blocks.forEach((el, i) => el.style.setProperty('--i', String(i)));
+    if (intro !== 'off') return undefined;
+    const t = window.setTimeout(() => sceneRef.current?.prepareColour(), 1200);
+    return () => window.clearTimeout(t);
+  }, [intro]);
+  const colourNow = useRef(colour);
+  colourNow.current = colour;
+  useLayoutEffect(() => {
+    if (phase !== 'open' || STILL) return undefined;
+    const inner = bodyRef.current?.parentElement;
+    if (!inner) return undefined;
+    const blocks = [
+      inner.querySelector<HTMLElement>(':scope > .read-fig'),
+      inner.querySelector<HTMLElement>(':scope > .read-title'),
+      ...Array.from(
+        inner.querySelectorAll<HTMLElement>(':scope > .read-body > p, :scope > .read-body > figure, :scope > .read-body > ul > li'),
+      ),
+    ].filter((el): el is HTMLElement => !!el);
+    const soft = colourNow.current;
+    const show = (el: HTMLElement, p: number) => {
+      if (soft) el.style.opacity = p >= 1 ? '' : String(p * p * (3 - 2 * p));
+      else setDotMask(el, Math.round(p * 16));
+    };
+    blocks.forEach((el) => show(el, 0));
+    const t0 = performance.now();
+    let raf = 0;
+    const tick = (now: number) => {
+      let done = true;
+      blocks.forEach((el, i) => {
+        const p = Math.min(1, Math.max(0, (now - t0 - 40 - i * 80) / (i === 1 ? 420 : 320)));
+        if (p < 1) done = false;
+        show(el, p);
+      });
+      if (!done) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      blocks.forEach((el) => show(el, 1));
+    };
   }, [phase, active]);
+
+  /* ── a thought, read off the music desk ── */
+  /* the list, going while the page has the screen to itself, and coming back */
+  const fadeList = useCallback((into: boolean) => {
+    const el = readingRef.current?.querySelector<HTMLElement>('.read-inner');
+    if (!el) return;
+    if (colourNow.current) {
+      setDotMask(el, 16);
+      el.style.transition = 'opacity 320ms ease';
+      el.style.opacity = into ? '' : '0';
+    } else {
+      el.style.transition = '';
+      el.style.opacity = '';
+      dissolve([el], into, STILL ? 1 : 300);
+    }
+  }, []);
+  const openThought = useCallback(
+    (index: number) => {
+      const scene = sceneRef.current;
+      const cur = sheetRef.current;
+      if (!scene || index < 0 || index >= THOUGHTS.length) return;
+      const address = `#thoughts/${slugOf(THOUGHTS[index])}`;
+      if (cur) {
+        /* another one (by its address, going back and forward): this page goes back into the dots, the next comes up */
+        if (cur.state !== 'open' || cur.index === index) return;
+        if (window.location.hash !== address) window.history.replaceState(null, '', address);
+        setSheet({ index: cur.index, state: 'swapping' });
+        const page = sheetPageRef.current;
+        if (!page) return;
+        hideSheet(page, colourNow.current, STILL).then(() => setSheet({ index, state: 'revealing' }));
+        return;
+      }
+      if (window.location.hash !== address) window.history.pushState(null, '', address);
+      setSheet({ index, state: 'opening' });
+      fadeList(false);
+      scene.openSheet(() => setSheet((s) => (s && s.state === 'opening' ? { ...s, state: 'revealing' } : s)));
+    },
+    [fadeList],
+  );
+  const closeThought = useCallback(() => {
+    const cur = sheetRef.current;
+    const page = sheetPageRef.current;
+    if (!cur || cur.state !== 'open' || !page) return;
+    setSheet({ ...cur, state: 'closing' });
+    if (window.location.hash.startsWith('#thoughts/')) window.history.pushState(null, '', '#thoughts');
+    hideSheet(page, colourNow.current, STILL).then(() => {
+      fadeList(true);
+      sceneRef.current?.closeSheet(() => setSheet((s) => (s && s.state === 'closing' ? null : s)));
+    });
+  }, [fadeList]);
+  /* the page comes up once the camera's on it (or once the last one's gone, swapping) */
+  useLayoutEffect(() => {
+    if (!sheet || sheet.state !== 'revealing') return undefined;
+    const page = sheetPageRef.current;
+    if (!page) return undefined;
+    let gone = false;
+    revealSheet(page, colourNow.current, STILL).then(() => {
+      if (gone) return;
+      setSheet((s) => (s && s.state === 'revealing' ? { ...s, state: 'open' } : s));
+      page.querySelector<HTMLElement>('.sheet-scroll')?.focus({ preventScroll: true });
+    });
+    return () => {
+      gone = true;
+    };
+  }, [sheet]);
+  /* arriving at a thought's own address: once the section's open, read it */
+  useEffect(() => {
+    if (phase !== 'open' || active !== 'thoughts' || sheetRef.current) return;
+    const m = window.location.hash.match(/^#thoughts\/(.+)$/);
+    if (!m) return;
+    const i = THOUGHTS.findIndex((t) => slugOf(t) === decodeURIComponent(m[1]));
+    if (i >= 0) openThought(i);
+  }, [phase, active, openThought]);
 
   useEffect(() => {
     const onPop = () => {
@@ -1277,6 +1478,16 @@ const DitherPiano: React.FC = () => {
         leaveRoom();
         return;
       }
+      const thought = window.location.hash.match(/^#thoughts\/(.+)$/);
+      if (thought && activeRef.current === 'thoughts') {
+        const i = THOUGHTS.findIndex((t) => slugOf(t) === decodeURIComponent(thought[1]));
+        if (i >= 0) openThought(i);
+        return;
+      }
+      if (sheetRef.current && window.location.hash === '#thoughts') {
+        closeThought();
+        return;
+      }
       const id = fromHash();
       if (id) open(id);
       else close();
@@ -1284,6 +1495,11 @@ const DitherPiano: React.FC = () => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && listOpenRef.current) {
         setListOpen(false);
+        return;
+      }
+      if (sheetRef.current) {
+        /* reading: Esc puts it back on the desk; everything else is left to the page (arrows scroll it) */
+        if (e.key === 'Escape') closeThought();
         return;
       }
       if (e.key === 'Escape') {
@@ -1313,7 +1529,7 @@ const DitherPiano: React.FC = () => {
       window.removeEventListener('popstate', onPop);
       window.removeEventListener('keydown', onKey);
     };
-  }, [open, close, openRoom, leaveRoom, requestLeaveRoom, closeBook, turnTo]);
+  }, [open, close, openRoom, leaveRoom, requestLeaveRoom, closeBook, turnTo, openThought, closeThought]);
 
   /* wheel and trackpad-pinch zoom; needs a non-passive listener so the browser doesn't zoom the page */
   useEffect(() => {
@@ -1404,8 +1620,8 @@ const DitherPiano: React.FC = () => {
         return;
       }
     }
-    const { part, midi, lamp } = scene.pick(e.clientX, e.clientY);
-    if (lamp !== lampHover) setLampHover(lamp);
+    const { part, midi, dandelion } = scene.pick(e.clientX, e.clientY);
+    if (dandelion !== dandelionHover) setDandelionHover(dandelion);
     if (part !== hover) hoverPart(part);
     hoverKeys(midi);
   };
@@ -1417,6 +1633,11 @@ const DitherPiano: React.FC = () => {
     }
     if (phase === 'open') {
       if (room !== 'closed') return;
+      /* reading a thought: clicking anywhere off the page puts it back */
+      if (sheet) {
+        closeThought();
+        return;
+      }
       if (active === 'off' && bookState !== 'closed') {
         if (bookState === 'open' && !sceneRef.current?.pick(e.clientX, e.clientY).book) closeBook();
         return;
@@ -1428,9 +1649,9 @@ const DitherPiano: React.FC = () => {
       return;
     }
     if (phase !== 'home') return;
-    const { part, lamp } = sceneRef.current!.pick(e.clientX, e.clientY);
-    if (lamp) {
-      sceneRef.current!.pullLamp((on) => {
+    const { part, dandelion } = sceneRef.current!.pick(e.clientX, e.clientY);
+    if (dandelion) {
+      sceneRef.current!.blowDandelion((on) => {
         setTurning(true);
         setColour(on);
         window.setTimeout(() => setTurning(false), 1200);
@@ -1475,15 +1696,17 @@ const DitherPiano: React.FC = () => {
     <BookContext.Provider value={bookCtx}>
     <StringsContext.Provider value={pluckRole}>
     <GlyphContext.Provider value={writeGlyph}>
+    <SocialContext.Provider value={showSocial}>
+    <ThoughtsContext.Provider value={openThought}>
     <div
       className={`onebit phase-${phase}${narrow ? ' is-narrow' : ''}${hover ? ' has-hover' : ''}${
         intro === 'playing' ? ' is-intro' : intro === 'lit' ? ' is-lit' : ''
-      }${concert ? ' is-concert' : ''}${colour ? ' is-colour' : ''}${turning ? ' is-turning' : ''}`}
+      }${concert ? ' is-concert' : ''}${colour ? ' is-colour' : ''}${turning ? ' is-turning' : ''}${sheet ? ' has-sheet' : ''}`}
     >
       <canvas
         ref={canvasRef}
         className="screen"
-        style={{ cursor: dragging ? 'grabbing' : hover || camHover || bookHover || (lampHover && phase === 'home') ? 'pointer' : phase === 'home' ? 'grab' : 'default' }}
+        style={{ cursor: dragging ? 'grabbing' : hover || camHover || bookHover || (dandelionHover && phase === 'home') ? 'pointer' : phase === 'home' ? 'grab' : 'default' }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endPointer}
@@ -1522,7 +1745,7 @@ const DitherPiano: React.FC = () => {
             onBlur={() => hoverPart(null)}
             tabIndex={phase === 'home' ? 0 : -1}
           >
-            <span className="tag-fig">fig. {s.fig} — {s.part}</span>
+            <span className="tag-fig">{s.file}</span>
             <span className="tag-label">{s.label}</span>
           </button>
         ))}
@@ -1542,7 +1765,7 @@ const DitherPiano: React.FC = () => {
           onPointerLeave={() => setCamHover(false)}
           tabIndex={camOn ? 0 : -1}
         >
-          <span className="tag-fig">fig. g — the camera</span>
+          <span className="tag-fig">camera.raw</span>
           <span className="tag-label">look inside</span>
         </button>
       </div>
@@ -1561,7 +1784,7 @@ const DitherPiano: React.FC = () => {
           onPointerLeave={() => setBookHover(false)}
           tabIndex={benchOn ? 0 : -1}
         >
-          <span className="tag-fig">fig. h — the notebook</span>
+          <span className="tag-fig">notebook.md</span>
           <span className="tag-label">open it</span>
         </button>
       </div>
@@ -1657,9 +1880,7 @@ const DitherPiano: React.FC = () => {
           aria-label="Leave concert mode"
           role="button"
           tabIndex={-1}
-        >
-          <p className={`concert-hint${concertHint ? ' is-shown' : ''}`}>{narrow ? 'tap' : 'click'} anywhere to leave</p>
-        </div>
+        />
       )}
 
       {/* bottom right: concert mode (while a song plays), then the setlist's tab, then the song button; the setlist stacks up from them */}
@@ -1710,7 +1931,6 @@ const DitherPiano: React.FC = () => {
                   <span className="song-label">
                     {s.title} · {s.by}
                   </span>
-                  {s.id === SONGS[0].id && <span className="setlist-fav">curr fav</span>}
                 </button>
               </li>
             ))}
@@ -1743,15 +1963,25 @@ const DitherPiano: React.FC = () => {
         </button>
       </div>
 
+      {active === 'thoughts' && (
+        <SheetPage
+          ref={sheetPageRef}
+          thought={sheet ? THOUGHTS[sheet.index] : null}
+          shown={!!sheet && sheet.state !== 'opening'}
+          colour={colour}
+        />
+      )}
+
       <article
+        ref={readingRef}
         className={`reading${shown ? ' is-shown' : ''}`}
-        aria-hidden={!shown}
+        aria-hidden={!shown || !!sheet}
         aria-labelledby="read-title"
       >
         {active && section && (
           <div className="read-inner" key={active}>
             <p className="read-fig">
-              fig. {section.fig} — {section.part}
+              {section.part}
             </p>
             <DitherTitle text={PAGES[active].title} id="read-title" />
             <div className="read-body" ref={bodyRef}>
@@ -1761,6 +1991,8 @@ const DitherPiano: React.FC = () => {
         )}
       </article>
     </div>
+    </ThoughtsContext.Provider>
+    </SocialContext.Provider>
     </GlyphContext.Provider>
     </StringsContext.Provider>
     </BookContext.Provider>

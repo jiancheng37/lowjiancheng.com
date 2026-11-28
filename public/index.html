@@ -2,16 +2,19 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <link rel="icon" href="%PUBLIC_URL%/favicon.ico" sizes="any" />
-    <link rel="icon" href="%PUBLIC_URL%/favicon.png" type="image/png" sizes="any" />
-    <link rel="icon" href="%PUBLIC_URL%/favicon-32.png" type="image/png" sizes="32x32" />
+    <!-- a 1-bit grand piano in pixels, on no background. The SVG turns itself near-black on a light tab bar and
+         off-white on a dark one (Chrome, Edge, Firefox); browsers that don't use SVG icons, like Safari, get the
+         .ico, an off-white piano with a dark outline that shows up on either. sizes="32x32" on the .ico keeps
+         Chrome from picking it over the SVG -->
+    <link rel="icon" href="%PUBLIC_URL%/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="%PUBLIC_URL%/favicon.svg" type="image/svg+xml" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f3f2f2" />
+    <meta name="theme-color" content="#1b1a1d" />
     <meta
       name="description"
       content="Jian Cheng — software engineer in Singapore. Work experience, projects and how to get in touch."
     />
-    <link rel="apple-touch-icon" href="%PUBLIC_URL%/favicon-192.png" />
+    <link rel="apple-touch-icon" href="%PUBLIC_URL%/apple-touch-icon.png" />
     <!--
       manifest.json provides metadata used when your web app is installed on a
       user's mobile device or desktop. See https://developers.google.com/web/fundamentals/web-app-manifest/
@@ -26,10 +29,70 @@
       work correctly both with client-side routing and a non-root public URL.
       Learn how to configure a non-root public URL by running `npm run build`.
     -->
-    <title>Jian Cheng — Software Engineer</title>
+    <title>cheng</title>
+    <style>
+      /* the text-only version below: there for search engines and screen readers, never drawn on screen */
+      .text-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        padding: 0;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0;
+      }
+    </style>
   </head>
   <body>
     <noscript>You need to enable JavaScript to run this app.</noscript>
+    <!--
+      the site as plain text. Everything on the page itself is drawn on a canvas or only opens when a part of the
+      piano is clicked, so without this a search engine (or a screen reader) finds next to nothing. It's the same
+      words the piano holds, so keep it in step with the sections in src/piano/DitherPiano.tsx and offKeys.ts. Its
+      links are kept out of the tab order, so tabbing never lands somewhere invisible
+    -->
+    <main class="text-only">
+      <h1>jian cheng (<span lang="zh-Hans">建成</span>)</h1>
+      <p>hi, i'm jian cheng — a final-year cs student at nus and an aspiring software engineer based in singapore.</p>
+      <p>i write code same the way i like to play the piano: mostly improvising, heavily caffeinated, and praying i hit the right keys.</p>
+      <p>also, in no particular order: a horrible pickleball player, an f1 fanatic, and a (semi) retired police officer.</p>
+      <p>currently, i'm trying to figure how to do more with less using ai. (hence, this website!)</p>
+      <h2>work</h2>
+      <ul>
+        <li>stripe — software engineer, incoming (2027)</li>
+        <li>autodesk — software engineer intern, incoming (2027)</li>
+        <li>cpf board — ai developer intern (2026)</li>
+        <li>privyr — software engineer intern (2025)</li>
+        <li>nus fintech lab — software engineer intern (2024)</li>
+      </ul>
+      <h2>thoughts</h2>
+      <p>notes to myself, written in public. short and unpolished.</p>
+      <ul>
+        <li><a href="#thoughts/tier-listing-swe-interview-types" tabindex="-1">tier-listing swe interview types</a> (nov 2026)</li>
+      </ul>
+      <h2>the name</h2>
+      <p>my parents named me <span lang="zh-Hans">建成</span> (jiàn chéng) — build, then succeed. that's quite a lot of responsibility for one newborn.</p>
+      <p><span lang="zh-Hans">建</span> jiàn: to build; to construct. to establish; to found — a city, an institution, a habit.</p>
+      <p><span lang="zh-Hans">成</span> chéng: to accomplish; to bring off. to succeed — to become the thing intended.</p>
+      <p>i've been focusing on the first character, and trusting that the second will take care of itself.</p>
+      <h2>off the keys</h2>
+      <ul>
+        <li>music: a listener, and a player.</li>
+        <li>gaming: actually, just overwatch.</li>
+        <li>photography: pretty views, mostly.</li>
+        <li>formula 1: cars going in circles.</li>
+        <li>mma: strictly a spectator.</li>
+      </ul>
+      <h2>socials</h2>
+      <p>always up for a duet.</p>
+      <ul>
+        <li><a href="https://linkedin.com/in/lowjc" tabindex="-1">linkedin</a></li>
+        <li><a href="https://github.com/jiancheng37" tabindex="-1">github</a></li>
+      </ul>
+    </main>
     <!-- worn ink: a grainy, uneven fill in the type, like a dry print -->
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
       <filter id="ink" x="-2%" y="-2%" width="104%" height="104%" color-interpolation-filters="sRGB">
