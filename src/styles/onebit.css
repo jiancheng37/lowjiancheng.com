@@ -76,8 +76,7 @@
 .read-title,
 .play,
 .concert-on,
-.setlist button,
-.visitor-stamp {
+.setlist button {
   font-family: var(--display);
   font-weight: 400;
 }
@@ -168,7 +167,6 @@ body {
 .is-concert .deck,
 .is-concert .play-note,
 .is-concert .cam-callout,
-.is-concert .visitor-stamp { opacity: 0; pointer-events: none; }
 
 .concert-veil { position: fixed; inset: 0; z-index: 50; outline: none; }
 
@@ -935,27 +933,7 @@ body {
 .is-lit .play { animation-delay: 1230ms; }
 .is-lit .mute { animation-delay: 1460ms; }
 
-@keyframes label-off {
-  0%,
-  40% { opacity: 1; }
-  100% { opacity: 0; }
-}
 
-/* the visitor's number, stamped in the corner while the lights come up */
-.visitor-stamp {
-  position: fixed;
-  bottom: 16px;
-  left: 16px;
-  z-index: 40;
-  margin: 0;
-  color: var(--paper);
-  font-size: 14px;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.is-intro .visitor-stamp { animation: switch-on 1ms step-start 950ms forwards; }
-.is-lit .visitor-stamp { opacity: 1; animation: label-off 160ms linear 1300ms forwards; }
 
 /* about me: the counter window */
 .visitor-n {
@@ -1036,7 +1014,7 @@ body {
 }
 
 /* worn ink on the type (filter lives in public/index.html) */
-.tags, .reading, .deck, .visitor-stamp { filter: url(#ink); }
+.tags, .reading, .deck { filter: url(#ink); }
 
 /* ── the meadow: blowing the dandelion turns the whole page over to a plain, full-colour site. The two colours are
    registered so they can fade between rather than snap ── */
@@ -1058,10 +1036,10 @@ body {
   --line: rgb(31 29 27 / 14%);
 }
 .onebit.is-colour::after { opacity: 0; }
-.is-colour :is(.tags, .reading, .deck, .visitor-stamp) { filter: none; }
+.is-colour :is(.tags, .reading, .deck) { filter: none; }
 
 /* cards instead of 1-bit boxes: thin borders, rounded corners, a soft shadow, frosted over the room */
-.is-colour :is(.tag, .say-it, .visitor-stamp) {
+.is-colour :is(.tag, .say-it) {
   border-width: 1px;
   border-color: var(--line);
   border-radius: 10px;

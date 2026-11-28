@@ -706,7 +706,8 @@ const DitherPiano: React.FC = () => {
   const introFirst = useRef(intro === 'playing');
   const sandRef = useRef<HTMLCanvasElement>(null);
   const skipIntro = useRef<() => void>(() => {});
-  const visitor = useVisitor();
+  /* asked for on arrival, so every visit is counted and the number's ready by the time about me opens */
+  useVisitor();
   const [room, setRoom] = useState<Room>('closed');
   const [developing, setDeveloping] = useState(false);
   const [camHover, setCamHover] = useState(false);
@@ -1856,12 +1857,6 @@ const DitherPiano: React.FC = () => {
           </svg>
           <div className="flash" />
         </div>
-      )}
-
-      {intro !== 'off' && visitor !== null && (
-        <p className="visitor-stamp" aria-hidden="true">
-          visitor no. {counterDigits(visitor)}
-        </p>
       )}
 
       <div className={`play-note${phase === 'home' && !played && intro === 'off' ? ' is-shown' : ''}`} aria-hidden="true">
