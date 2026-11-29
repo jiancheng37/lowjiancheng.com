@@ -1,5 +1,4 @@
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { GlyphKey } from './nameDots';
 import { createPianoScene, FrameInfo, PartId, PART_IDS, PianoScene, ScreenPoint, SocialKind, SongTrack } from './scene';
 import { developPhoto, STILL } from './dither';
 import { GALLERY, Photo } from './gallery';
@@ -96,7 +95,6 @@ const OFFSETS: Record<PartId, [number, number, number, number]> = {
 /* each role is one of the piano's strings; pointing at a role makes its string shiver */
 const StringsContext = React.createContext<(index: number | null) => void>(() => undefined);
 /* the name page's dictionary rows write their character onto the lid */
-const GlyphContext = React.createContext<(key: GlyphKey | null) => void>(() => undefined);
 /* the socials page's links bring their mark up on the metronome's weight */
 const SocialContext = React.createContext<(kind: SocialKind | null) => void>(() => undefined);
 
@@ -116,37 +114,6 @@ const SocialLink: React.FC<{ kind: SocialKind; href: string; children: React.Rea
     >
       {children}
     </a>
-  );
-};
-
-/* a dictionary row: pointing at it (or focusing it) writes the character on the lid; on touch, a tap pins it
-   there until tapped again */
-const GlyphRow: React.FC<{ k: GlyphKey; children: React.ReactNode }> = ({ k, children }) => {
-  const write = useContext(GlyphContext);
-  const [pinned, setPinned] = useState(false);
-  useEffect(() => () => write(null), [write]);
-  return (
-    <li
-      className={`glyph-row${pinned ? ' is-pinned' : ''}`}
-      tabIndex={0}
-      onPointerEnter={(e) => e.pointerType === 'mouse' && write(k)}
-      onPointerLeave={(e) => {
-        if (e.pointerType === 'mouse' && !pinned) write(null);
-      }}
-      onFocus={() => write(k)}
-      onBlur={() => {
-        setPinned(false);
-        write(null);
-      }}
-      onClick={(e) => {
-        if ((e.nativeEvent as PointerEvent).pointerType === 'mouse') return;
-        const next = !pinned;
-        setPinned(next);
-        write(next ? k : null);
-      }}
-    >
-      {children}
-    </li>
   );
 };
 
@@ -316,7 +283,7 @@ const PAGES: Record<PartId, { title: string; body: React.ReactNode }> = {
       <>
         <p>my parents named me 建成 — build, then succeed. that's quite a lot of responsibility for one newborn.</p>
         <ul className="glyphs">
-          <GlyphRow k="jian">
+          <li className="glyph-row">
             <span className="glyph" lang="zh-Hans">
               建
             </span>
@@ -325,8 +292,8 @@ const PAGES: Record<PartId, { title: string; body: React.ReactNode }> = {
               <i>verb</i>
               <span>to build; to construct. to establish; to found — a city, an institution, a habit.</span>
             </span>
-          </GlyphRow>
-          <GlyphRow k="cheng">
+          </li>
+          <li className="glyph-row">
             <span className="glyph" lang="zh-Hans">
               成
             </span>
@@ -335,7 +302,7 @@ const PAGES: Record<PartId, { title: string; body: React.ReactNode }> = {
               <i>verb · adj.</i>
               <span>to accomplish; to bring off. to succeed — to become the thing intended.</span>
             </span>
-          </GlyphRow>
+          </li>
         </ul>
         <p className="say">
           <span>
@@ -1477,7 +1444,6 @@ const DitherPiano: React.FC = () => {
   }, [active, room, bookState, camHover, bookHover]);
 
   const pluckRole = useCallback((index: number | null) => sceneRef.current?.setRole(index), []);
-  const writeGlyph = useCallback((key: GlyphKey | null) => sceneRef.current?.nameGlyph(key), []);
   const showSocial = useCallback((kind: SocialKind | null) => sceneRef.current?.setSocial(kind), []);
 
   const hoverPart = useCallback((id: PartId | null) => {
@@ -1905,7 +1871,6 @@ const DitherPiano: React.FC = () => {
   return (
     <BookContext.Provider value={bookCtx}>
     <StringsContext.Provider value={pluckRole}>
-    <GlyphContext.Provider value={writeGlyph}>
     <SocialContext.Provider value={showSocial}>
     <ThoughtsContext.Provider value={openThought}>
     <div
@@ -2223,7 +2188,6 @@ const DitherPiano: React.FC = () => {
     </div>
     </ThoughtsContext.Provider>
     </SocialContext.Provider>
-    </GlyphContext.Provider>
     </StringsContext.Provider>
     </BookContext.Provider>
   );
