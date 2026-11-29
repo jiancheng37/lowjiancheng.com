@@ -1469,7 +1469,7 @@ export const createPianoScene = (
         float r = length(vUv - 0.5) * 2.0;
         if (r > 1.0) discard;
         /* clear at its heart so the head still shows */
-        float halo = exp(-pow((r - 0.34) / 0.2, 2.0)) * 0.42 * (0.85 + 0.15 * sin(uTime * 1.4));
+        float halo = exp(-pow((r - 0.4) / 0.2, 2.0)) * 0.42 * (0.72 + 0.28 * sin(uTime * 1.4));
         gl_FragColor = vec4(0.3, 0.56, 1.0, min(1.0, halo * uGain) * uAmt * smoothstep(1.0, 0.9, r));
       }
     `,
@@ -1697,7 +1697,7 @@ export const createPianoScene = (
     const centre = nameCentre();
     const turn = lid.getWorldQuaternion(new THREE.Quaternion());
     const face = V(0, 1, 0).applyQuaternion(turn).normalize(); // out of the lid's top
-    const d = narrow ? 3.3 : 2.2;
+    const d = narrow ? 2.5 : 2.2; // on a phone, near enough that the name reads at a decent size
     const pos = centre.clone().addScaledVector(face, d * 0.95).add(V(0, d * 0.18, 0));
     return { pos, target: centre, off: 1 };
   };
@@ -2183,8 +2183,13 @@ export const createPianoScene = (
       colourOn || shift ? 1 : free ? smooth(orbit.dist, distMax() * 0.84, distMax() * 0.97) * smooth(orbit.pol, 0.7, 0.9) : 0;
     dandVis += (dandWant - dandVis) * (reduceMotion ? 1 : Math.min(1, dt * (dandWant > dandVis ? 1.7 : 3)));
     if (dandVis > 0.6 && dandHintAt === null) dandHintAt = tNow;
-    /* the first time it comes up, a breeze runs through it as it opens: the only hint that it does anything */
+    /* the first time it comes up, a breeze runs through it as it opens; after that a gentler one every few seconds
+       while it stands on the stage, so the eye catches it moving and goes to it */
     let shiver = dandHintAt !== null && !reduceMotion ? Math.exp(-(tNow - dandHintAt) / 700) : 0;
+    if (dandHintAt !== null && !reduceMotion && !colourOn && !shift) {
+      const since = (tNow - dandHintAt) % 5200;
+      shiver = Math.max(shiver, 0.55 * Math.exp(-since / 600) * dandVis);
+    }
 
     let flick = 1;
     if (shift) {
@@ -2220,10 +2225,10 @@ export const createPianoScene = (
       }
     } else seedClock = colourOn ? FLIGHT_END : 0;
     dandelion.update(tNow / 1000, dandVis, seedClock, reduceMotion ? 0 : shiver);
-    /* the halo: up the moment the dandelion's blown, and through the change into colour; gone as soon as the stalk's
-       blown again */
+    /* the halo: on the stage, a fainter one breathing round the head once it's grown, so it reads as something to
+       press; full the moment the dandelion's blown, and through the change into colour */
     const auraU = auraMat.uniforms;
-    const auraWant = colourOn ? 1 : 0;
+    const auraWant = colourOn ? 1 : 0.6 * smooth(dandVis, 0.7, 1);
     auraU.uAmt.value += (auraWant - auraU.uAmt.value) * Math.min(1, dt * (auraWant ? 5 : 8));
     auraU.uTime.value = reduceMotion ? 0 : tNow / 1000;
     if (auraU.uAmt.value > 0.001) {

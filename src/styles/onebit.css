@@ -995,12 +995,6 @@ body {
   padding-bottom: 14px; /* clear of the sound button in the corner */
   transform: none;
 }
-/* if it still doesn't fit, fade the last line so it reads as more to come, not cut off */
-.is-narrow .reading.is-long {
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
-}
-.is-narrow .reading.is-long.is-end { -webkit-mask-image: none; mask-image: none; }
 .is-narrow .read-body { line-height: 1.55; }
 
 .is-narrow .read-title { font-size: 40px; margin-bottom: 14px; }
@@ -1096,9 +1090,10 @@ body {
   backdrop-filter: blur(16px);
 }
 .is-colour .read-body { font-family: var(--sans); font-size: 15px; }
-/* the list dissolves while a thought is read; its card has to go with it, or an empty frosted box is left */
+/* the list dissolves while a thought is read, or while the notebook has a phone's screen; its card has to go with it,
+   or an empty frosted box is left */
 .is-colour .reading { transition: opacity 300ms ease; }
-.is-colour.has-sheet .reading { opacity: 0; }
+.is-colour:is(.has-sheet, .has-book) .reading { opacity: 0; }
 /* in the meadow a thought's page and the notebook's are the cards' near-white with dark writing, as the paper in the
    scene under them is (scene.ts, colourRoom.ts), and the notebook photos' paper dots (Notebook.tsx) */
 .is-colour .sheet { --rule: rgb(31 29 27 / 12%); --sheet-paper: #faf8f4; --sheet-ink: #1f1d1b; }

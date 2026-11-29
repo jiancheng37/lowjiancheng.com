@@ -219,7 +219,7 @@ const Thoughts: React.FC = () => {
   const open = useContext(ThoughtsContext);
   return (
     <>
-      <p>notes to myself, written in public. short and unpolished.</p>
+      <p>stuff i think about while the water's running.</p>
       <ul className="folds toc">
         {/* a placeholder for the next one: shown, but not written yet, so it can't be opened */}
         <li>
@@ -1564,20 +1564,15 @@ const DitherPiano: React.FC = () => {
       if (!el.offsetHeight) return;
       /* the part is framed to end a little above the text, so the two don't touch */
       scene.setSplit((el.getBoundingClientRect().top - 18) / window.innerHeight);
-      const long = el.scrollHeight > el.clientHeight + 2;
-      el.classList.toggle('is-long', long);
-      el.classList.toggle('is-end', long && el.scrollTop + el.clientHeight >= el.scrollHeight - 4);
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     const inner = el.querySelector('.read-inner');
     if (inner) ro.observe(inner);
-    el.addEventListener('scroll', measure, { passive: true });
     window.addEventListener('resize', measure);
     return () => {
       ro.disconnect();
-      el.removeEventListener('scroll', measure);
       window.removeEventListener('resize', measure);
     };
   }, [narrow, active]);
@@ -1875,18 +1870,6 @@ const DitherPiano: React.FC = () => {
     }
     if (part) open(part);
   };
-
-  // TEMP-SKY: a way into the colour room from the console while tuning the sky; remove after
-  useEffect(() => {
-    if (process.env.NODE_ENV !== 'development') return;
-    (window as unknown as { __scene: () => unknown }).__scene = () => sceneRef.current;
-    (window as unknown as { __blow: () => void }).__blow = () =>
-      sceneRef.current?.blowDandelion((on) => {
-        setTurning(true);
-        setColour(on);
-        window.setTimeout(() => setTurning(false), 1200);
-      });
-  }, []);
 
   const shown = phase === 'open';
   const benchOn = active === 'off' && phase === 'open' && room === 'closed' && bookState === 'closed';

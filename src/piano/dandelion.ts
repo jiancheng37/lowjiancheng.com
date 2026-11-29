@@ -20,7 +20,7 @@ const SEEDS = 96;
 /* every fourth seed carries a bloom of colour with it when they're blown (see the dither pass in scene.ts) */
 export const CARRIERS = 24;
 const FANS = 6; // filaments in each seed's parachute
-const HEAD_R = 0.055;
+const HEAD_R = 0.072; // big enough to read as a ball of dots from the far side of the stage
 const UP = new THREE.Vector3(0, 1, 0);
 const WIND = new THREE.Vector3(0.83, 0, 0.56).normalize(); // the meadow's wind, so the seeds go the way the grass leans
 
@@ -49,7 +49,7 @@ export const clockCoverage = (size: number) => {
       const fibre = (0.5 + 0.5 * Math.cos(th * 64 + 3 * Math.sin(th * 7 + ph[3]))) ** 24;
       const tuft = (0.5 + 0.5 * Math.cos(th * 41 + ph[4])) ** 6;
       let a = 0.38 * Math.exp(-((rr / 0.11) ** 2)); // the heart, where the beaks meet
-      if (rr < edge) a += 0.07; // the airy middle
+      if (rr < edge) a += 0.16; // the airy middle, filled enough that the head reads as a ball rather than a ring
       a += 0.14 * fibre * smooth(0.05, 0.2, rr) * (1 - smooth(edge - 0.1, edge, rr));
       a += Math.exp(-(((rr - edge) / 0.088) ** 2)) * (0.65 + 0.35 * tuft); // the rim
       a += 0.35 * tuft * Math.exp(-(((rr - edge - 0.08) / 0.05) ** 2)); // wisps out past it
@@ -88,7 +88,7 @@ export const createDandelion = (): Dandelion => {
     new THREE.Vector3(-0.009, 0.36, 0.002),
   ]);
   const tip = stem.getPoint(1);
-  const ink = new THREE.LineBasicMaterial({ color: 0xc9c5bc, fog: false }); // a touch under full white: it's slender
+  const ink = new THREE.LineBasicMaterial({ color: 0xece8de, fog: false }); // full paper white, so the one-dot stem holds up
   stalk.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(stem.getPoints(24)), ink));
   /* the bare receptacle the seeds sit on, and the little bracts curled back under it */
   const receptacle = new THREE.Mesh(new THREE.SphereGeometry(0.0075, 12, 8), new THREE.MeshLambertMaterial({ color: 0xd9d1b2 }));
@@ -216,7 +216,7 @@ export const createDandelion = (): Dandelion => {
   puffTex.minFilter = THREE.LinearMipmapLinearFilter;
   puffTex.magFilter = THREE.LinearFilter;
   puffTex.needsUpdate = true;
-  const puff = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, color: 0xf0ede6, transparent: true, depthWrite: false, fog: false }));
+  const puff = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, color: 0xffffff, transparent: true, depthWrite: false, fog: false }));
   group.add(puff);
 
   const headC = new THREE.Vector3();
