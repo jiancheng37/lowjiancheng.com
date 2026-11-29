@@ -67,8 +67,8 @@ export type Dandelion = {
   /* the invisible box that takes the click */
   hit: THREE.Mesh;
   /* grow: 0 (not there) to 1 (a full clock); flight: seconds since the seeds let go (0 = all on the head);
-     shiver: a breeze through it, 0 to 1 */
-  update: (seconds: number, grow: number, flight: number, shiver: number) => void;
+     shiver: a breeze through it, 0 to 1; idleFlight: one loose seed's flight clock; height: stem stretch */
+  update: (seconds: number, grow: number, flight: number, shiver: number, idleFlight?: number, height?: number) => void;
   /* where carrier k (0 to CARRIERS - 1) is, in the world, at a given point in the seeds' flight (so its trail can
      be traced back along its path), with the head where it was at the last update */
   carrierAt: (k: number, flight: number, out: THREE.Vector3) => THREE.Vector3;
@@ -244,7 +244,7 @@ export const createDandelion = (): Dandelion => {
     return out;
   };
 
-  const update: Dandelion['update'] = (seconds, grow, flight, shiver) => {
+  const update: Dandelion['update'] = (seconds, grow, flight, shiver, idleFlight = 0, height = 1) => {
     group.visible = grow > 0.01;
     if (!group.visible) return;
     /* it sways on its stem, and shudders when a breeze goes through it */
@@ -253,7 +253,9 @@ export const createDandelion = (): Dandelion => {
     stalk.rotation.x = 0.025 * Math.sin(t * 0.8 + 2) + shiver * 0.05 * Math.sin(t * 11 + 1);
     /* growing: the stem rises out of the boards, the leaves unfurl, and the clock opens out at the top */
     const rise = 1 - (1 - smooth(0, 0.75, grow)) ** 2;
-    stalk.scale.set(1, Math.max(0.001, rise), 1);
+    stalk.scale.set(1, Math.max(0.001, rise) * height, 1);
+    hit.scale.y = height;
+    hit.position.y = 0.25 * height;
     leaves.scale.setScalar(0.3 + 0.7 * smooth(0, 0.6, grow));
     stalk.updateMatrix();
     headC.copy(stem.getPoint(1)).applyMatrix4(stalk.matrix);
@@ -284,8 +286,9 @@ export const createDandelion = (): Dandelion => {
         c += 4;
       }
     };
-    seeds.forEach((s) => {
-      const tau = Math.max(0, flight - s.delay);
+    seeds.forEach((s, i) => {
+      // One loose seed hints at the full gust without starting the colour transition.
+      const tau = flight === 0 && i === 1 ? idleFlight : Math.max(0, flight - s.delay);
       /* where the parachute meets the beak, and which way the parachute faces */
       place(s, tau, at, dir);
       const solo = smooth(0, 0.35, tau); // how far it's a seed on its own rather than part of the puff

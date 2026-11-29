@@ -1902,10 +1902,13 @@ export const createPianoScene = (
   /* waveAt: how long after the blow the colour starts to come in (held back while the colour world finishes building) */
   let shift: { t0: number; on: boolean; onTurn: (colour: boolean) => void; turned: boolean; waveAt: number } | null = null;
   let hiRes = false;
-  /* the dandelion: how far it's grown (it only comes up with the camera backed right off, and stays up in the
-     meadow), when it first showed, and how far its seeds have flown */
+  /* the dandelion: growth, discovery after returning from a section, and the full gust's flight clock */
   let dandVis = 0;
   let dandHintAt: number | null = null;
+  let dandExplored = false;
+  let dandReturnAt: number | null = null;
+  let dandHeight = 1;
+  let dandIdleClock = 0;
   let seedClock = 0;
   const trailPt = new THREE.Vector3();
   /* how wide each seed's streak of colour opens, so they don't all grow in step */
@@ -2174,14 +2177,14 @@ export const createPianoScene = (
     fog.near = camDist + 0.8;
     fog.far = camDist + 5.5;
 
-    /* the dandelion only grows up out of the boards with the camera backed right off, round the piano and not from
-       overhead. Out in the meadow its stalk stays up wherever the camera goes, and so it does while the seeds are
-       coming home; after that it sinks back down if the camera's close */
+    /* Before exploring, zooming out reveals the flower. After returning from a section it also grows at the
+       home distance. Keep it out of overhead views; in the meadow the bare stalk stays up wherever we go. */
     const tNow = performance.now();
     const free = !tween && resting === null && !intro && !concert && !bookMode;
     const dandWant =
-      colourOn || shift ? 1 : free ? smooth(orbit.dist, distMax() * 0.84, distMax() * 0.97) * smooth(orbit.pol, 0.7, 0.9) : 0;
+      colourOn || shift ? 1 : free ? (dandExplored ? 1 : smooth(orbit.dist, distMax() * 0.84, distMax() * 0.97)) * smooth(orbit.pol, 0.7, 0.9) : 0;
     dandVis += (dandWant - dandVis) * (reduceMotion ? 1 : Math.min(1, dt * (dandWant > dandVis ? 1.7 : 3)));
+    dandHeight += ((dandExplored ? 1.2 : 1) - dandHeight) * (reduceMotion ? 1 : Math.min(1, dt * 1.7));
     if (dandVis > 0.6 && dandHintAt === null) dandHintAt = tNow;
     /* the first time it comes up, a breeze runs through it as it opens; after that a gentler one every few seconds
        while it stands on the stage, so the eye catches it moving and goes to it */
@@ -2189,6 +2192,7 @@ export const createPianoScene = (
     if (dandHintAt !== null && !reduceMotion && !colourOn && !shift) {
       const since = (tNow - dandHintAt) % 5200;
       shiver = Math.max(shiver, 0.55 * Math.exp(-since / 600) * dandVis);
+      if (dandReturnAt !== null) shiver = Math.max(shiver, Math.exp(-(tNow - dandReturnAt) / 1100) * dandVis);
     }
 
     let flick = 1;
@@ -2224,7 +2228,11 @@ export const createPianoScene = (
         }
       }
     } else seedClock = colourOn ? FLIGHT_END : 0;
-    dandelion.update(tNow / 1000, dandVis, seedClock, reduceMotion ? 0 : shiver);
+    const idleSeeds = free && dandVis > 0.95 && !colourOn && !shift && !reduceMotion;
+    dandIdleClock = idleSeeds ? dandIdleClock + dt : 0;
+    // Leave a pause between seeds; each drifts out and fades before the next one lets go.
+    const idleFlight = idleSeeds ? Math.max(0, (dandIdleClock % 9) - 3.5) : 0;
+    dandelion.update(reduceMotion ? 0 : tNow / 1000, dandVis, seedClock, reduceMotion ? 0 : shiver, idleFlight, dandHeight);
     /* the halo: on the stage, a fainter one breathing round the head once it's grown, so it reads as something to
        press; full the moment the dandelion's blown, and through the change into colour */
     const auraU = auraMat.uniforms;
@@ -2621,10 +2629,15 @@ export const createPianoScene = (
       hidden = next;
     },
     flyTo(part, onDone) {
+      const returningFromSection = part === null && resting !== null;
       if (!part) orbit = { ...orbitGoal };
       if (part !== 'name') nameDots.setName(false);
       resting = part;
       flyView(part ? closeView(part) : homeView(), () => {
+        if (returningFromSection) {
+          dandExplored = true;
+          dandReturnAt = performance.now();
+        }
         /* written in once the camera has arrived to watch */
         if (part === 'name' && resting === 'name') nameDots.setName(true);
         onDone?.();
