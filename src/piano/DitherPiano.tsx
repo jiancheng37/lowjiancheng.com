@@ -33,6 +33,7 @@ const SECTIONS: Section[] = [
 const LABEL_ORDER: Record<string, number> = Object.fromEntries(SECTIONS.map((s, k) => [s.id, k]));
 const LABEL_STAGGER = 120;
 const LABEL_DRAW = 900; // one label, start to finish (ms)
+const INTRO_PACE = 0.65; // after the intro the labels draw in quicker than that, over the end of the sand
 const along = (t: number, from: number, len: number) => Math.min(1, Math.max(0, (t - from) / len));
 /* how far along a label's drawing-in is, t ms after it starts (pace below 1 hurries it): dot, leader, box, words */
 type LabelDraw = { landed: boolean; reach: number; drawn: number; ink: number };
@@ -742,8 +743,10 @@ const DitherPiano: React.FC = () => {
   const labelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const lineRefs = useRef<Record<string, SVGLineElement | null>>({});
   const dotRefs = useRef<Record<string, SVGRectElement | null>>({});
-  /* when the labels started drawing themselves in (null: they're simply there), and each one's words' dot level */
+  /* when the labels started drawing themselves in (null: they're simply there), how quickly (1 is the usual pace,
+     less is quicker), and each one's words' dot level */
   const labelsIn = useRef<number | null>(null);
+  const labelsPace = useRef(1);
   const labelInk = useRef<Record<string, number>>({});
   /* the same for the bench close-up's two labels (null while they're off) */
   const calloutsIn = useRef<number | null>(null);
@@ -802,6 +805,8 @@ const DitherPiano: React.FC = () => {
      first paint, so the sand's dark plate covers the piano from the very first frame */
   const [intro, setIntro] = useState<'off' | 'playing' | 'lit'>(() => (introAtStart() ? 'playing' : 'off'));
   const introFirst = useRef(intro === 'playing');
+  /* the sand stays on screen until its last grain is home, a little after the labels have started */
+  const [sanding, setSanding] = useState(intro === 'playing');
   const sandRef = useRef<HTMLCanvasElement>(null);
   const skipIntro = useRef<() => void>(() => {});
   /* asked for on arrival, so every visit is counted and the number's ready by the time about me opens */
@@ -970,13 +975,19 @@ const DitherPiano: React.FC = () => {
       }
       const now = performance.now();
       const drawing = labelsIn.current;
-      if (drawing !== null && now - drawing > LABEL_DRAW + (SECTIONS.length - 1) * LABEL_STAGGER) labelsIn.current = null;
+      const pace = labelsPace.current;
+      if (drawing !== null && now - drawing > (LABEL_DRAW + (SECTIONS.length - 1) * LABEL_STAGGER) * pace) {
+        labelsIn.current = null;
+        labelsPace.current = 1;
+      }
       placed.forEach(({ id, p, dx, lx: rawLx, ly: rawLy, lw }) => {
         const lx = snap(rawLx);
         const ly = snap(rawLy);
         /* how far along this label's drawing is: dot, then leader, then box, then words */
         const { landed, reach, drawn, ink } =
-          labelsIn.current === null ? DRAWN : labelDraw(now - labelsIn.current - (LABEL_ORDER[id] ?? 0) * LABEL_STAGGER);
+          labelsIn.current === null
+            ? DRAWN
+            : labelDraw(now - labelsIn.current - (LABEL_ORDER[id] ?? 0) * LABEL_STAGGER * pace, pace);
         const label = labelRefs.current[id];
         if (label) {
           label.style.transform = `translate(${lx}px, ${ly}px) translate(${dx < 0 ? '-100%' : '0'}, -50%)`;
@@ -1148,21 +1159,30 @@ const DitherPiano: React.FC = () => {
     } else if (introFirst.current) {
       /* sand on a plate (sand.ts), settling dot for dot into the scene's first frame. Skip ends it where it is */
       let run: SandRun | null = null;
+      let lit = false;
       let ended = false;
+      /* the labels start drawing in, quickly, while the last grains are still sliding home */
+      const light = () => {
+        if (lit) return;
+        lit = true;
+        labelsIn.current = performance.now();
+        labelsPace.current = INTRO_PACE;
+        setIntro('lit');
+        window.setTimeout(() => setIntro('off'), 1300);
+      };
       const finish = () => {
         if (ended) return;
         ended = true;
+        light();
         scene.endIntro();
-        labelsIn.current = performance.now();
-        setIntro('lit');
-        window.setTimeout(() => setIntro('off'), 1800);
+        setSanding(false);
       };
       skipIntro.current = () => (run ? run.skip() : finish());
       scene.playIntro((dots) => {
         const plate = sandRef.current;
         if (ended) return;
         if (!dots || !plate) finish();
-        else run = playSand(plate, dots, finish);
+        else run = playSand(plate, dots, finish, light);
       });
     }
     return () => {
@@ -1263,7 +1283,10 @@ const DitherPiano: React.FC = () => {
   };
 
   const leaveConcert = useCallback(() => {
-    if (!STILL) labelsIn.current = performance.now() + 700; // once the camera is most of the way home
+    if (!STILL) {
+      labelsIn.current = performance.now() + 700; // once the camera is most of the way home
+      labelsPace.current = 1;
+    }
     setConcert(false);
     sceneRef.current?.setConcert(false);
   }, []);
@@ -1489,7 +1512,10 @@ const DitherPiano: React.FC = () => {
     setPhase('closing');
     if (window.location.hash) window.history.pushState(null, '', window.location.pathname);
     sceneRef.current?.flyTo(null, () => {
-      if (!STILL) labelsIn.current = performance.now();
+      if (!STILL) {
+        labelsIn.current = performance.now();
+        labelsPace.current = 1;
+      }
       setPhase('home');
       setActive(null);
     });
@@ -1932,7 +1958,7 @@ const DitherPiano: React.FC = () => {
         aria-label="A grand piano under a stage light. Drag to turn it, scroll to zoom. Each part of the piano opens a page."
         role="img"
       />
-      {intro === 'playing' && <canvas ref={sandRef} className="sand" aria-hidden="true" />}
+      {sanding && <canvas ref={sandRef} className="sand" aria-hidden="true" />}
 
       <svg className="leaders" aria-hidden="true">
         {SECTIONS.map((s) => (

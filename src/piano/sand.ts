@@ -2,8 +2,9 @@
    The first visit: sand on a plate. Grains are scattered over the dark
    screen, then the plate starts to vibrate (silently). Grains hop off
    wherever the plate moves and come to rest along the lines that stay still,
-   drawing a Chladni figure. The note changes twice, the grains shake loose and
-   find the new lines, and then every grain slides to one dot of the piano.
+   drawing a Chladni figure. The note changes once, the grains shake loose and
+   find the new lines, and then every grain slides to one dot of the piano
+   (the labels start drawing in over the last of the slide).
    The last frame is the scene's first frame, dot for dot, so the real render
    takes over without a seam.
    ────────────────────────────────────────────────────────────────────────── */
@@ -20,19 +21,19 @@ export type IntroDots = {
 export type SandRun = { skip: () => void };
 
 /* the plate's notes, as Chladni modes: f = cos(nπu)·cos(mπv) ± cos(mπu)·cos(nπv) on a square plate as wide as the
-   screen's long side. Simple to intricate: a ring, rings within rings, then the ornate one that becomes the piano */
+   screen's long side. Simple to intricate: a ring, then the ornate one that becomes the piano */
 const MODES: { n: number; m: number; sign: number; at: number }[] = [
-  { n: 2, m: 4, sign: 1, at: 350 },
-  { n: 4, m: 6, sign: 1, at: 1100 },
-  { n: 5, m: 9, sign: -1, at: 1850 },
+  { n: 2, m: 4, sign: 1, at: 250 },
+  { n: 5, m: 9, sign: -1, at: 850 },
 ];
-const SPRINKLE = 320; // the grains land over this long (ms)
-const SETTLE = 2600; // the plate goes still and the grains slide into the piano
-const SLIDE = 820; // how long each grain's slide takes
-const SPREAD = 360; // grains set off within this long of each other
+const SPRINKLE = 260; // the grains land over this long (ms)
+const SETTLE = 1450; // the plate goes still and the grains slide into the piano
+const SLIDE = 650; // how long each grain's slide takes
+const SPREAD = 260; // grains set off within this long of each other
+const LABELS = SETTLE + 400; // when the labels may start drawing in, the piano mostly there
 const BEND = 0.45; // how far a grain's path bows out to one side, as a share of the distance it travels
 const FIZZ = 1.6; // dots of jitter on the way, dying away as it lands
-const HOLD = 120; // the finished picture, held before the scene takes over
+const HOLD = 60; // the finished picture, held before the scene takes over
 const END = SETTLE + SPREAD + SLIDE + HOLD;
 
 const DRIFT = 0.075; // how far toward the nearest still line a vibrating grain moves each frame (fraction of the way)
@@ -78,16 +79,23 @@ const curveOrder = (count: number, side: number, cellX: (i: number) => number, c
 
 const pack = ([r, g, b]: [number, number, number]) => ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
 
-export const playSand = (canvas: HTMLCanvasElement, dots: IntroDots, onDone: () => void): SandRun => {
+export const playSand = (canvas: HTMLCanvasElement, dots: IntroDots, onDone: () => void, onLabels?: () => void): SandRun => {
   const { w, h, on } = dots;
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   let finished = false;
+  let labelled = false;
   let raf = 0;
+  const labels = () => {
+    if (labelled) return;
+    labelled = true;
+    onLabels?.();
+  };
   const finish = () => {
     if (finished) return;
     finished = true;
+    labels();
     cancelAnimationFrame(raf);
     window.removeEventListener('resize', finish);
     onDone();
@@ -207,6 +215,7 @@ export const playSand = (canvas: HTMLCanvasElement, dots: IntroDots, onDone: () 
       finish();
       return;
     }
+    if (t >= LABELS) labels();
 
     if (t < SETTLE) {
       let next = -1;

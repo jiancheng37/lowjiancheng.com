@@ -209,12 +209,12 @@ const BLACK_KEYS = KEYS.filter((k) => k.black);
 
 /* a page of music: the paper and its title, as a texture. The score itself is drawn as geometry on top (see the
    music desk), because painted lines this fine blur away to nothing in the dither */
-const sheetTexture = (title: string) => {
+const sheetTexture = (title: string, paper = '#ece8de') => {
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 352;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#ece8de'; // the site's paper
+  g.fillStyle = paper; // the site's paper (in colour, the cards' near-white)
   g.fillRect(0, 0, c.width, c.height);
   g.fillStyle = '#111';
   g.font = 'italic 22px Georgia, serif';
@@ -743,9 +743,9 @@ export const createPianoScene = (
       { part: 'thoughts', shadow: false },
     );
     page.position.set(x, 0.16, 0.01);
-    /* in colour the page is shown as it is, the site's own paper, rather than tinted blue by the meadow's sky, so it
+    /* in colour the page is shown as it is, the cards' near-white, rather than tinted blue by the meadow's sky, so it
        matches the page of writing that opens over it */
-    page.userData.colourMat = new THREE.MeshBasicMaterial({ map: (page.material as THREE.MeshLambertMaterial).map, toneMapped: false });
+    page.userData.colourMat = new THREE.MeshBasicMaterial({ map: sheetTexture(i ? 'op. 2' : 'étude no. 1', '#faf8f4'), toneMapped: false });
     page.add(scoreFor(11 + i * 7));
     desk.add(page);
   });

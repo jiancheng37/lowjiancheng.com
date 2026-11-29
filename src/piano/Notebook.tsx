@@ -102,9 +102,9 @@ export const layoutNotebook = (size: { w: number; h: number }, single: boolean):
 /* an entry's opening page: its name, and its photo developing onto the paper. A photo develops
    once; met again (say, after riding over on a turning page) it's simply there */
 const developed = new Set<number>();
-/* in colour the notebook's paper is a warmer beige than the site's off-white, and the photos' paper dots with it
-   (the same as .is-colour .nb-page in onebit.css and the scene's paper in colourRoom.ts) */
-const BEIGE_RGB = [233, 219, 191];
+/* in colour the pages are the cards' near-white rather than the 1-bit cream, and the photos' paper dots with them
+   (.is-colour .nb-page in onebit.css) */
+const COLOUR_PAPER = [250, 248, 244];
 const PhotoPage: React.FC<{ entry: number; shown: boolean; dot: number; colour: boolean; paras?: string[] }> = ({
   entry,
   shown,
@@ -120,7 +120,7 @@ const PhotoPage: React.FC<{ entry: number; shown: boolean; dot: number; colour: 
     if (!canvas) return undefined;
     const first = shown && !developed.has(entry);
     if (shown) developed.add(entry);
-    const paper = colour ? BEIGE_RGB : undefined;
+    const paper = colour ? COLOUR_PAPER : undefined;
     return developPhoto(canvas, src, { dot, develop: shown, delay: first ? 200 : 0, duration: first ? 1300 : 1, paper });
   }, [src, shown, dot, entry, colour]);
   return (

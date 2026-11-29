@@ -922,7 +922,7 @@ body {
 .sand {
   position: absolute;
   inset: 0;
-  z-index: 30;
+  z-index: 5; /* over the piano, under the labels, which draw in over the last of the sand */
   display: block;
   width: 100%;
   height: 100%;
@@ -944,9 +944,9 @@ body {
 }
 .is-lit .setlist-anchor,
 .is-lit .play,
-.is-lit .mute { animation: box-draw 280ms cubic-bezier(0.2, 0.7, 0.3, 1) 1150ms both; }
-.is-lit .play { animation-delay: 1230ms; }
-.is-lit .mute { animation-delay: 1460ms; }
+.is-lit .mute { animation: box-draw 280ms cubic-bezier(0.2, 0.7, 0.3, 1) 600ms both; }
+.is-lit .play { animation-delay: 660ms; }
+.is-lit .mute { animation-delay: 800ms; }
 
 
 
@@ -1099,11 +1099,10 @@ body {
 /* the list dissolves while a thought is read; its card has to go with it, or an empty frosted box is left */
 .is-colour .reading { transition: opacity 300ms ease; }
 .is-colour.has-sheet .reading { opacity: 0; }
-/* a thought's page stays paper-coloured in the meadow, as the page under it is */
-.is-colour .sheet { --rule: rgb(31 29 27 / 12%); --sheet-paper: #ece8de; --sheet-ink: #1f1d1b; }
-/* the notebook's pages are beige paper with dark writing, the same beige as the paper in the scene under them and
-   the photos' paper dots (Notebook.tsx, colourRoom.ts) */
-.is-colour .nb-page { --paper: #e9dbbf; --ink: #1f1d1b; }
+/* in the meadow a thought's page and the notebook's are the cards' near-white with dark writing, as the paper in the
+   scene under them is (scene.ts, colourRoom.ts), and the notebook photos' paper dots (Notebook.tsx) */
+.is-colour .sheet { --rule: rgb(31 29 27 / 12%); --sheet-paper: #faf8f4; --sheet-ink: #1f1d1b; }
+.is-colour .nb-page { --paper: #faf8f4; --ink: #1f1d1b; }
 .is-colour .sheet-staves i { height: 1px; background: #1f1d1b; }
 .is-colour :is(.rows, .glyphs, .folds) { border-top: 1px solid var(--line); }
 .is-colour :is(.rows li, .glyphs li, .folds li) { border-bottom: 1px solid var(--line); }
