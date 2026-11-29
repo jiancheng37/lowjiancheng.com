@@ -42,6 +42,9 @@ export type SongTrack = { notes: [number, number, number, number][]; pedal: [num
 
 export type PianoScene = {
   resize: (w: number, h: number, narrow: boolean) => void;
+  /* on a phone: where the open section's text begins, as a fraction of the screen's height from the top. The
+     part is framed in the space above it */
+  setSplit: (top: number) => void;
   pick: (clientX: number, clientY: number) => Pick;
   setHover: (part: PartId | null) => void;
   orbitBy: (dAzimuth: number, dPolar: number) => void;
@@ -54,6 +57,8 @@ export type PianoScene = {
   setConcert: (on: boolean) => void;
   /* the lettering on the lid: write a character in place of the name, or bring the name back */
   nameGlyph: (key: GlyphKey | null) => void;
+  /* in "off the keys": light the bench camera or the notebook under the pointer, as hovering a part does at home */
+  lightThing: (camera: boolean, book: boolean) => void;
   /* the darkroom: glide into the bench camera's lens, come back out to the bench, and stop drawing while covered */
   /* the first visit: hold still on the overview and hand over its first frame as dots (null if it can't), for the
      sand to settle into (sand.ts). endIntro lets the piano move again */
@@ -340,6 +345,7 @@ uniform float focusStrength;
 uniform float aspect;
 uniform float quiet;
 uniform float quietAxis;
+uniform float quietEdge;
 uniform float spot;
 uniform vec2 spotQuad[4];
 uniform float flick;
@@ -387,7 +393,7 @@ void main() {
   vec2 d = (uv - focus) * vec2(aspect, 1.0);
   float inFocus = 1.0 - smoothstep(focusRadius, focusRadius * 2.4, length(d));
   // and keep the reading side calm while a panel is open
-  float panelSide = quietAxis < 0.5 ? smoothstep(0.47, 0.57, uv.x) : smoothstep(0.56, 0.48, uv.y);
+  float panelSide = quietAxis < 0.5 ? smoothstep(0.47, 0.57, uv.x) : smoothstep(quietEdge + 0.06, quietEdge - 0.02, uv.y);
   l *= vignette * mix(1.0 - focusStrength, 1.0, inFocus) * (1.0 - quiet * panelSide);
   // the stage light closing in on one thing (a thought's page on the music desk), cut to its shape as it is on
   // screen, so everything round it falls dark (the next page over included). It stops a couple of dots inside the
@@ -481,6 +487,7 @@ export const createPianoScene = (
       aspect: { value: 1 },
       quiet: { value: 0 },
       quietAxis: { value: 0 },
+      quietEdge: { value: 0.5 },
       spot: { value: 0 },
       spotQuad: { value: [new THREE.Vector2(-9, 9), new THREE.Vector2(9, 9), new THREE.Vector2(9, -9), new THREE.Vector2(-9, -9)] },
       flick: { value: 1 },
@@ -1237,6 +1244,14 @@ export const createPianoScene = (
   leaf.add(new THREE.Mesh(leafGeo, new THREE.MeshLambertMaterial({ color: 0xf2efe6, side: THREE.DoubleSide })));
   book.add(backCover, rightBlock, flap, leaf);
   [backCover, rightBlock, leftBlock, frontCover].forEach((m) => (m.userData.book = true));
+  /* the camera and the notebook light up on their own when pointed at, so each gets its own copies of the
+     materials it shares with the rest of the bench */
+  const ownMats = (ms: THREE.Mesh[]) =>
+    ms.map((m) => {
+      m.material = (m.material as THREE.Material).clone();
+      return m.material as THREE.MeshLambertMaterial;
+    });
+  const thingMats = { camera: ownMats(camParts), book: ownMats([backCover, rightBlock, leftBlock, frontCover]) };
   bench.add(book);
   piano.add(bench);
 
@@ -1411,6 +1426,7 @@ export const createPianoScene = (
   let W = 1;
   let H = 1;
   let narrow = false;
+  let split = 0.5; // see setSplit
   let px = 2; // screen pixels per dither dot
   let hovered: PartId | null = null;
   /* free orbit around the piano: azimuth (around), polar (up/down), distance (zoom) */
@@ -1660,7 +1676,15 @@ export const createPianoScene = (
     camera.lookAt(cur.target);
     camera.fov = narrow ? HOME.narrow.fov : HOME.wide.fov;
     if (cur.off > 0.0001) {
-      if (narrow) camera.setViewOffset(W, H, 0, cur.off * 0.26 * H, W, H);
+      if (narrow) {
+        /* the close-ups were framed for the top half of the screen; when the text takes more than half, widen the
+           view to match, and when it takes less, widen it a little too rather than let the part fill the space
+           edge to edge. Either way the part is centred in what's left */
+        const room = split < 0.5 ? 0.5 / Math.max(0.2, split) : 1 + (split - 0.5) * 1.6; // more room: step back a little, so the part has dark round it
+        const k = 1 + (room - 1) * cur.off;
+        camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * k));
+        camera.setViewOffset(W, H, 0, cur.off * (0.5 - split / 2 + 0.01) * H, W, H);
+      }
       else camera.setViewOffset(W, H, cur.off * 0.23 * W, 0, W, H);
     } else {
       camera.clearViewOffset();
@@ -2055,6 +2079,7 @@ export const createPianoScene = (
     u.aspect.value = W / H;
     u.quiet.value = cur.off;
     u.quietAxis.value = narrow ? 1 : 0;
+    u.quietEdge.value = 1 - split;
     /* a thought's page: the light narrows to just the page, following it in as the camera comes up to it */
     spotNow += ((sheetMode ? 1 : 0) - spotNow) * (reduceMotion ? 1 : Math.min(1, dt * 2.6));
     u.spot.value = spotNow;
@@ -2211,6 +2236,9 @@ export const createPianoScene = (
   };
 
   const handle: PianoScene = {
+    setSplit(top) {
+      split = Math.min(0.75, Math.max(0.2, top));
+    },
     resize(w, h, isNarrow) {
       W = w;
       H = h;
@@ -2297,6 +2325,11 @@ export const createPianoScene = (
     setSong(next) {
       song = next;
       lastOnset.clear();
+    },
+    lightThing(onCamera, onBook) {
+      const set = (ms: THREE.MeshLambertMaterial[], on: boolean) => ms.forEach((m) => m.emissive?.setScalar(on ? 0.16 : 0));
+      set(thingMats.camera, onCamera);
+      set(thingMats.book, onBook);
     },
     nameGlyph(key) {
       nameDots.setGlyph(key);

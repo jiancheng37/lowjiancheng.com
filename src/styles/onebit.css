@@ -382,7 +382,7 @@ body {
 
 .read-body { font-family: var(--mono); font-size: 14px; line-height: 1.7; }
 .read-body p { margin: 0 0 14px; max-width: 46ch; }
-.aside { font-family: var(--display); font-size: 17px; font-style: italic; line-height: 1.45; opacity: 0.75; }
+.aside { font-style: italic; opacity: 0.6; }
 .ph { font-style: italic; text-decoration: underline dotted; text-underline-offset: 3px; opacity: 0.65; }
 
 .rows { margin: 4px 0 18px; padding: 0; list-style: none; border-top: 2px solid var(--paper); }
@@ -485,6 +485,10 @@ body {
 .folds button:focus-visible b { text-decoration: underline; text-underline-offset: 4px; }
 .folds button:focus-visible { outline: 1px dashed var(--paper); outline-offset: 2px; }
 .fold-mark { font-size: 16px; padding-right: 4px; }
+/* a thought that isn't written yet: listed, dimmed, and not a link */
+.folds button:disabled { cursor: default; opacity: 0.45; }
+.folds button:disabled b { text-decoration: none; }
+.folds button:disabled .fold-mark { font-size: 11px; }
 
 .fold-body {
   padding: 0 0 14px 100px;
@@ -950,11 +954,8 @@ body {
 .is-narrow .tag { padding: 5px 9px 6px; }
 .is-narrow .deck { right: 12px; bottom: 12px; max-width: calc(100vw - 24px); }
 .is-narrow .setlist { max-width: calc(100vw - 24px); }
-/* on a phone the notes sit right on top of what they mean, with no arrows */
-.is-narrow :is(.play-note, .request-note) svg { display: none; }
-.is-narrow .play-note { right: 46px; bottom: 46px; font-size: 11px; }
-.is-narrow .play-note span { max-width: 160px; white-space: normal; text-align: right; }
-.is-narrow .request-note { right: 0; bottom: calc(100% + 6px); font-size: 11px; }
+/* on a phone the player stands on its own, with no notes */
+.is-narrow :is(.play-note, .request-note) { display: none; }
 .is-narrow .darkroom { padding: 60px 20px 80px; }
 .is-narrow .prints-window { margin: 24px 0 0; overflow: visible; }
 .is-narrow .prints { flex-direction: column; align-items: center; gap: 40px; width: auto; padding: 0; }
@@ -967,20 +968,36 @@ body {
 .is-narrow.phase-open .setlist-anchor,
 .is-narrow.phase-open .setlist { display: none; }
 
+/* the text sits on the bottom and is as tall as it needs to be, up to two-thirds of the screen; the part takes
+   whatever's left above it (DitherPiano tells the scene where the text begins) */
 .is-narrow .reading {
-  top: 50vh;
+  top: auto;
   right: 20px;
   bottom: 16px;
   left: 20px;
   width: auto;
-  max-height: none;
+  max-height: calc(68vh - 16px);
+  max-height: calc(68dvh - 16px);
+  min-height: 42vh; /* short pages still get a real share of the screen, rather than a strip under a huge part */
+  min-height: 42dvh;
+  padding-bottom: 14px; /* clear of the sound button in the corner */
   transform: none;
 }
+/* if it still doesn't fit, fade the last line so it reads as more to come, not cut off */
+.is-narrow .reading.is-long {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
+}
+.is-narrow .reading.is-long.is-end { -webkit-mask-image: none; mask-image: none; }
+.is-narrow .read-body { line-height: 1.55; }
 
-.is-narrow .read-title { font-size: 50px; margin-bottom: 16px; }
+.is-narrow .read-title { font-size: 40px; margin-bottom: 14px; }
 .is-narrow .read-links a { font-size: 26px; }
 .is-narrow .fold-body { padding-left: 0; }
-.is-narrow .glyph { font-size: 52px; }
+.is-narrow .glyph { font-size: 48px; }
+.is-narrow .glyphs { margin: 4px 0 12px; }
+.is-narrow .glyphs li { padding: 10px 0; }
+.is-narrow .glyph-def span { line-height: 1.5; }
 .is-narrow .glyphs li { grid-template-columns: 64px 1fr; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1065,10 +1082,12 @@ body {
   backdrop-filter: blur(16px);
 }
 .is-colour .read-body { font-family: var(--sans); font-size: 15px; }
+/* the list dissolves while a thought is read; its card has to go with it, or an empty frosted box is left */
+.is-colour .reading { transition: opacity 300ms ease; }
+.is-colour.has-sheet .reading { opacity: 0; }
 /* a thought's page stays paper-coloured in the meadow, as the page under it is */
-.is-colour .sheet { --line: 26px; --rule: rgb(31 29 27 / 12%); --sheet-paper: #f6f1e6; --sheet-ink: #1f1d1b; }
+.is-colour .sheet { --rule: rgb(31 29 27 / 12%); --sheet-paper: #f6f1e6; --sheet-ink: #1f1d1b; }
 .is-colour .sheet-staves i { height: 1px; background: #1f1d1b; }
-.is-colour .sheet-body { font-family: var(--sans); font-size: 15px; }
 .is-colour :is(.rows, .glyphs, .folds) { border-top: 1px solid var(--line); }
 .is-colour :is(.rows li, .glyphs li, .folds li) { border-bottom: 1px solid var(--line); }
 .is-colour .glyph { border-radius: 8px; }

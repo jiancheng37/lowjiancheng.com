@@ -14,17 +14,17 @@ export type GlyphKey = keyof typeof GLYPHS;
 type LayerKey = 'name' | GlyphKey;
 
 /* at/until: when the dot appears and disappears; order: how far along the writing it comes; size: its square */
-type Dot = { x: number; y: number; vx: number; vy: number; hx: number; hy: number; at: number; until: number; order: number; size: number };
+/* cut: part of the signature, so it glints as the burin passes */
+type Dot = { x: number; y: number; vx: number; vy: number; hx: number; hy: number; at: number; until: number; order: number; size: number; cut: boolean };
 /* a curl of metal thrown off by the burin */
 type Chip = { x: number; y: number; vx: number; vy: number; until: number };
 type Layer = { dots: Dot[]; state: 'in' | 'out' | 'gone' };
 
-const DOT = 6; // dot size and grid step, in canvas px: neighbours touch, so the shape reads solid
-const RIM = 5; // a dark border round every dot, so the lettering stays clear of the lid
 const STROKE_MS = 170; // how long each stroke of a character takes to write
 const NAME_MS = 1800; // how long the engraving takes: steadier than a pen
-const NAME_DOT = 4; // the signature's strokes are thin, so its dots are finer than a character's
-const NAME_RIM = 3;
+const NAME_DOT = 4; // dot size and grid step, in canvas px: neighbours touch, so the shape reads solid
+const NAME_RIM = 3; // a dark border round every dot, so the lettering stays clear of the lid
+const PEN = 10; // a character is written as one even line down each stroke, this wide, to match the signature's hand
 const GLINT = 70; // a freshly cut dot swells this long (ms), so the burin's tip reads as a bright point
 const CHIP_ODDS = 0.05; // the chance each cut dot throws off a chip
 const CHIP_MS = 520; // how long a chip flies
@@ -66,7 +66,7 @@ export const createNameDots = (canvas: HTMLCanvasElement, still: boolean, fine?:
   scratch.height = H;
   const sg = scratch.getContext('2d', { willReadFrequently: true })!;
 
-  const dot = (x: number, y: number, order = 0, size = DOT): Dot => ({ x, y, vx: 0, vy: 0, hx: x, hy: y, at: 0, until: Infinity, order, size });
+  const dot = (x: number, y: number, order = 0, cut = false): Dot => ({ x, y, vx: 0, vy: 0, hx: x, hy: y, at: 0, until: Infinity, order, size: NAME_DOT, cut });
 
   /* the signature, in fine dots, each timed by how far along the strokes it lies from where the cut begins. The cut
      sets down at the left of the word, at the height of the small letters (so a j starts from its top, not the tip
@@ -95,7 +95,7 @@ export const createNameDots = (canvas: HTMLCanvasElement, still: boolean, fine?:
     const dots: Dot[] = [];
     for (let y = NAME_DOT / 2; y < H; y += NAME_DOT) {
       for (let x = NAME_DOT / 2; x < W; x += NAME_DOT) {
-        if (px[(Math.floor(y) * W + Math.floor(x)) * 4 + 3] > 110) dots.push(dot(x, y, 0, NAME_DOT));
+        if (px[(Math.floor(y) * W + Math.floor(x)) * 4 + 3] > 110) dots.push(dot(x, y, 0, true));
       }
     }
     if (!dots.length) return dots;
@@ -192,14 +192,23 @@ export const createNameDots = (canvas: HTMLCanvasElement, still: boolean, fine?:
   const gs = GS / 1024;
   const gx = W / 2 - GS / 2;
   const gy = H / 2 - GS / 2 - 6;
-  /* its strokes placed on the lid, scaled by k (1 for the dots, FINE for the engraving) */
-  const glyphPaths = (glyph: Glyph, k: number) => {
-    const m = new DOMMatrix([gs * k, 0, 0, -gs * k, gx * k, (gy + 900 * gs) * k]);
-    return glyph.strokes.map((d) => {
+  /* its strokes placed on the lid, scaled by k (1 for the dots, FINE for the engraving): not the brush's outlines,
+     which are far heavier than the signature, but the line the brush follows down each, drawn PEN wide */
+  const glyphPaths = (glyph: Glyph, k: number) =>
+    glyph.medians.map((line) => {
       const p = new Path2D();
-      p.addPath(new Path2D(d), m);
+      line.forEach(([x, y], i) => {
+        const px = (gx + x * gs) * k;
+        const py = (gy + (900 - y) * gs) * k;
+        if (i) p.lineTo(px, py);
+        else p.moveTo(px, py);
+      });
       return p;
     });
+  const pen = (c: CanvasRenderingContext2D, k: number) => {
+    c.lineWidth = PEN * k;
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
   };
   const glyphDots = (glyph: Glyph) => {
     const s = gs;
@@ -208,9 +217,10 @@ export const createNameDots = (canvas: HTMLCanvasElement, still: boolean, fine?:
     const paths = glyphPaths(glyph, 1);
     const medians = glyph.medians.map((line) => line.map(([x, y]) => [ox + x * s, oy + (900 - y) * s] as [number, number]));
     const dots: Dot[] = [];
-    for (let y = DOT / 2; y < H; y += DOT) {
-      for (let x = DOT / 2; x < W; x += DOT) {
-        const k = paths.findIndex((p) => sg.isPointInPath(p, x, y));
+    pen(sg, 1);
+    for (let y = NAME_DOT / 2; y < H; y += NAME_DOT) {
+      for (let x = NAME_DOT / 2; x < W; x += NAME_DOT) {
+        const k = paths.findIndex((p) => sg.isPointInStroke(p, x, y));
         if (k < 0) continue;
         /* nearest point along the median, as a fraction of its length */
         const line = medians[k];
@@ -269,7 +279,11 @@ export const createNameDots = (canvas: HTMLCanvasElement, still: boolean, fine?:
         shg.textAlign = 'center';
         shg.textBaseline = 'middle';
         shg.fillText('jian cheng', FW / 2, FH / 2);
-      } else glyphPaths(GLYPHS[key], FINE).forEach((p) => shg.fill(p));
+      } else {
+        shg.strokeStyle = '#fff';
+        pen(shg, FINE);
+        glyphPaths(GLYPHS[key], FINE).forEach((p) => shg.stroke(p));
+      }
       arts[key] = engrave(shape);
     }
     return arts[key]!;
@@ -314,7 +328,7 @@ export const createNameDots = (canvas: HTMLCanvasElement, still: boolean, fine?:
         ug.globalCompositeOperation = 'source-over';
         fg.drawImage(uncover, 0, 0);
         l.dots.forEach((d) => {
-          if (d.size === NAME_DOT && now >= d.at && now - d.at < GLINT) fg.drawImage(spark, d.hx * FINE - 14, d.hy * FINE - 14);
+          if (d.cut && now >= d.at && now - d.at < GLINT) fg.drawImage(spark, d.hx * FINE - 14, d.hy * FINE - 14);
         });
       } else {
         /* crumbling: each dot carries its own piece of the lettering down with it */
@@ -372,12 +386,11 @@ export const createNameDots = (canvas: HTMLCanvasElement, still: boolean, fine?:
     });
     const CHIP = 3;
     /* a dot just cut swells: the burin's point */
-    const size = (d: Dot) => (d.size === NAME_DOT && now - d.at < GLINT ? d.size + 4 : d.size);
+    const size = (d: Dot) => (d.cut && now - d.at < GLINT ? d.size + 4 : d.size);
     g.fillStyle = '#000';
     visible.forEach((d) => {
-      const rim = d.size === DOT ? RIM : NAME_RIM;
       const sz = size(d);
-      g.fillRect(Math.round(d.x - sz / 2 - rim), Math.round(d.y - sz / 2 - rim), sz + rim * 2, sz + rim * 2);
+      g.fillRect(Math.round(d.x - sz / 2 - NAME_RIM), Math.round(d.y - sz / 2 - NAME_RIM), sz + NAME_RIM * 2, sz + NAME_RIM * 2);
     });
     chips.forEach((c) => g.fillRect(Math.round(c.x - CHIP / 2 - 2), Math.round(c.y - CHIP / 2 - 2), CHIP + 4, CHIP + 4));
     g.fillStyle = '#fff';
@@ -415,8 +428,10 @@ export const createNameDots = (canvas: HTMLCanvasElement, still: boolean, fine?:
       else layers.name.state = 'gone';
       busy = true;
     },
-    setGlyph(key) {
+    setGlyph(want) {
       const now = performance.now();
+      /* the characters are only written in dots: in colour the lid keeps its engraved name */
+      const key = fineOn ? null : want;
       if (key === null) {
         if (!nameOn) {
           /* outside the name section a character just crumbles; there's no name to come back */
@@ -453,6 +468,7 @@ export const createNameDots = (canvas: HTMLCanvasElement, still: boolean, fine?:
     setFine(on) {
       if (!fg || on === fineOn) return;
       fineOn = on;
+      if (on && shown !== null && shown !== 'name') api.setGlyph(null);
       busy = true;
     },
     step(now) {

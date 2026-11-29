@@ -220,6 +220,14 @@ const Thoughts: React.FC = () => {
     <>
       <p>notes to myself, written in public. short and unpolished.</p>
       <ul className="folds toc">
+        {/* a placeholder for the next one: shown, but not written yet, so it can't be opened */}
+        <li>
+          <button type="button" disabled aria-disabled="true">
+            <span className="row-k">dec 2026</span>
+            <b>my experience interviewing with stripe</b>
+            <span className="fold-mark">soon</span>
+          </button>
+        </li>
         {THOUGHTS.map((t, i) => (
           <li key={`${t.date}-${t.title}`}>
             <button type="button" onClick={() => open(i)}>
@@ -1307,6 +1315,12 @@ const DitherPiano: React.FC = () => {
     return () => events.forEach((ev) => window.removeEventListener(ev, skip));
   }, [intro]);
 
+  /* the bench camera and the notebook light up while pointed at (or their labels are), until they're opened */
+  useEffect(() => {
+    const idle = active === 'off' && room === 'closed' && bookState === 'closed';
+    sceneRef.current?.lightThing(idle && camHover, idle && bookHover);
+  }, [active, room, bookState, camHover, bookHover]);
+
   const pluckRole = useCallback((index: number | null) => sceneRef.current?.setRole(index), []);
   const writeGlyph = useCallback((key: GlyphKey | null) => sceneRef.current?.nameGlyph(key), []);
   const showSocial = useCallback((kind: SocialKind | null) => sceneRef.current?.setSocial(kind), []);
@@ -1400,6 +1414,38 @@ const DitherPiano: React.FC = () => {
       blocks.forEach((el) => show(el, 1));
     };
   }, [phase, active]);
+
+  /* on a phone the open section's text is as tall as it needs to be, so the scene is told where it begins and
+     frames the part above it; text that still runs over is faded at the bottom until it's scrolled to the end */
+  useEffect(() => {
+    const el = readingRef.current;
+    const scene = sceneRef.current;
+    if (!el || !scene) return undefined;
+    if (!narrow) {
+      scene.setSplit(0.5);
+      return undefined;
+    }
+    const measure = () => {
+      if (!el.offsetHeight) return;
+      /* the part is framed to end a little above the text, so the two don't touch */
+      scene.setSplit((el.getBoundingClientRect().top - 18) / window.innerHeight);
+      const long = el.scrollHeight > el.clientHeight + 2;
+      el.classList.toggle('is-long', long);
+      el.classList.toggle('is-end', long && el.scrollTop + el.clientHeight >= el.scrollHeight - 4);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    const inner = el.querySelector('.read-inner');
+    if (inner) ro.observe(inner);
+    el.addEventListener('scroll', measure, { passive: true });
+    window.addEventListener('resize', measure);
+    return () => {
+      ro.disconnect();
+      el.removeEventListener('scroll', measure);
+      window.removeEventListener('resize', measure);
+    };
+  }, [narrow, active]);
 
   /* ── a thought, read off the music desk ── */
   /* the list, going while the page has the screen to itself, and coming back */
