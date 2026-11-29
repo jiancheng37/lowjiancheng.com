@@ -2164,6 +2164,13 @@ const DitherPiano: React.FC = () => {
         </button>
       </div>
 
+      {/* reading a thought: the way back to the list, in the corner (the section's own button is under the page) */}
+      {sheet?.state === 'open' && (
+        <button type="button" className="read-back is-corner" onClick={closeThought}>
+          ← back
+        </button>
+      )}
+
       {active === 'thoughts' && (
         <SheetPage
           dot={narrow ? 1.5 : 1.75}
@@ -2182,6 +2189,9 @@ const DitherPiano: React.FC = () => {
       >
         {active && section && (
           <div className="read-inner" key={active}>
+            <button type="button" className="read-back" onClick={close}>
+              ← back
+            </button>
             <p className="read-fig">
               {section.part}
             </p>

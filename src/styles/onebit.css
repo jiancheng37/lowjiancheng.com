@@ -351,6 +351,29 @@ body {
 .reading::-webkit-scrollbar { display: none; }
 .reading.is-shown { visibility: visible; }
 
+/* the way out of a section: top right of the panel, in line with its caption, where it costs the text no room */
+.read-back {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  padding: 3px 10px 4px;
+  border: 2px solid var(--paper);
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.3;
+  cursor: pointer;
+  animation: read-back-in 360ms ease 700ms both;
+}
+.read-back:hover,
+.read-back:focus-visible { background: var(--paper); color: var(--ink); outline: none; }
+/* reading a thought: the page has the screen, so the button goes in the corner of it */
+.read-back.is-corner { position: fixed; top: 16px; left: 16px; right: auto; z-index: 36; animation-delay: 0ms; }
+@keyframes read-back-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .read-back { animation: none; } }
+
 .read-fig {
   margin: 0 0 10px;
   font-family: var(--mono);
@@ -1090,6 +1113,23 @@ body {
   backdrop-filter: blur(16px);
 }
 .is-colour .read-body { font-family: var(--sans); font-size: 15px; }
+.is-colour .read-back {
+  top: 14px;
+  right: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  font-family: var(--sans);
+  font-size: 13px;
+}
+.is-colour .read-back.is-corner {
+  top: 16px;
+  right: auto;
+  background: var(--card);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.is-colour .read-back:is(:hover, :focus-visible) { background: rgb(236 231 222 / 94%); color: var(--paper); }
 /* the list dissolves while a thought is read, or while the notebook has a phone's screen; its card has to go with it,
    or an empty frosted box is left */
 .is-colour .reading { transition: opacity 300ms ease; }
