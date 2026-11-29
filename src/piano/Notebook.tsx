@@ -227,6 +227,8 @@ export const setDotMask = (el: HTMLElement, level: number) => {
   if (level >= 16) {
     style.maskImage = '';
     style.webkitMaskImage = '';
+    style.maskSize = '';
+    style.webkitMaskSize = '';
     return;
   }
   style.maskImage = DOT_MASKS[Math.max(0, level)];

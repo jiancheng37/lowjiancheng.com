@@ -1365,13 +1365,18 @@ const DitherPiano: React.FC = () => {
     if (phase !== 'open' || STILL) return undefined;
     const inner = bodyRef.current?.parentElement;
     if (!inner) return undefined;
-    const blocks = [
+    const all = [
       inner.querySelector<HTMLElement>(':scope > .read-fig'),
       inner.querySelector<HTMLElement>(':scope > .read-title'),
       ...Array.from(
         inner.querySelectorAll<HTMLElement>(':scope > .read-body > p, :scope > .read-body > figure, :scope > .read-body > ul > li'),
       ),
     ].filter((el): el is HTMLElement => !!el);
+    /* only what's in view comes up through the dots; anything further down the column is simply there. (Masking
+       rows out of sight trips iPhone browsers: they can keep a row's first, empty frame and never draw it again) */
+    const box = inner.closest('.reading')?.getBoundingClientRect();
+    const bottom = Math.min(window.innerHeight, box ? box.bottom : window.innerHeight);
+    const blocks = all.filter((el) => el.getBoundingClientRect().top < bottom);
     const soft = colourNow.current;
     const show = (el: HTMLElement, p: number) => {
       if (soft) el.style.opacity = p >= 1 ? '' : String(p * p * (3 - 2 * p));
