@@ -317,7 +317,7 @@ const PAGES: Record<PartId, { title: string; body: React.ReactNode }> = {
     ),
   },
   work: {
-    title: 'work.',
+    title: "where i've been.",
     body: (
       <ul className="rows">
         <Job index={0} logo="stripe.svg" year="2027" name="stripe" role="software engineer · incoming" />
