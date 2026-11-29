@@ -319,13 +319,16 @@ const PAGES: Record<PartId, { title: string; body: React.ReactNode }> = {
   work: {
     title: "where i've been.",
     body: (
-      <ul className="rows">
-        <Job index={0} logo="stripe.svg" year="2027" name="stripe" role="software engineer · incoming" />
-        <Job index={1} logo="autodesk.svg" year="2027" name="autodesk" role="software engineer intern · incoming" />
-        <Job index={2} logo="cpf.png" year="2026" name="cpf board" role="ai developer intern" />
-        <Job index={3} logo="privyr.png" year="2025" name="privyr" role="software engineer intern" />
-        <Job index={4} logo="fintech-lab.png" year="2024" name="nus fintech lab" role="software engineer intern" />
-      </ul>
+      <>
+        <p>a few rooms i've learned in.</p>
+        <ul className="rows">
+          <Job index={0} logo="stripe.svg" year="2027" name="stripe" role="software engineer · incoming" />
+          <Job index={1} logo="autodesk.svg" year="2027" name="autodesk" role="software engineer intern · incoming" />
+          <Job index={2} logo="cpf.png" year="2026" name="cpf board" role="ai developer intern" />
+          <Job index={3} logo="privyr.png" year="2025" name="privyr" role="software engineer intern" />
+          <Job index={4} logo="fintech-lab.png" year="2024" name="nus fintech lab" role="software engineer intern" />
+        </ul>
+      </>
     ),
   },
   thoughts: {
@@ -334,7 +337,12 @@ const PAGES: Record<PartId, { title: string; body: React.ReactNode }> = {
   },
   off: {
     title: 'off the keys.',
-    body: <OffTheKeys />,
+    body: (
+      <>
+        <p>small joys and side quests.</p>
+        <OffTheKeys />
+      </>
+    ),
   },
   socials: {
     title: 'socials.',
