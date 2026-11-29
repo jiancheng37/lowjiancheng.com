@@ -28,13 +28,14 @@ const MODES: { n: number; m: number; sign: number; at: number }[] = [
 ];
 const SPRINKLE = 260; // the grains land over this long (ms)
 const SETTLE = 1450; // the plate goes still and the grains slide into the piano
-const SLIDE = 650; // how long each grain's slide takes
-const SPREAD = 260; // grains set off within this long of each other
-const LABELS = SETTLE + 400; // when the labels may start drawing in, the piano mostly there
+const SLIDE = 715; // how long each grain's slide takes
+const SPREAD = 286; // grains set off within this long of each other
+const LABELS = SETTLE + 440; // when the labels may start drawing in, the piano mostly there
 const BEND = 0.45; // how far a grain's path bows out to one side, as a share of the distance it travels
 const FIZZ = 1.6; // dots of jitter on the way, dying away as it lands
 const HOLD = 60; // the finished picture, held before the scene takes over
 const END = SETTLE + SPREAD + SLIDE + HOLD;
+const TEMPO = 1.2; // the whole thing plays this much slower than the timings above say
 
 const DRIFT = 0.075; // how far toward the nearest still line a vibrating grain moves each frame (fraction of the way)
 const MAX_STEP = 2.5; // dots per frame, at most
@@ -208,8 +209,8 @@ export const playSand = (canvas: HTMLCanvasElement, dots: IntroDots, onDone: () 
   let modeAt = 0;
   const step = (now: number) => {
     if (finished) return;
-    const t = now - t0;
-    const k = Math.min(3, (now - last) / (1000 / 60)); // frames' worth of motion since the last one
+    const t = (now - t0) / TEMPO;
+    const k = Math.min(3, (now - last) / TEMPO / (1000 / 60)); // frames' worth of motion since the last one
     last = now;
     if (t >= END) {
       finish();

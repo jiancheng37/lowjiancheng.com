@@ -33,7 +33,7 @@ const SECTIONS: Section[] = [
 const LABEL_ORDER: Record<string, number> = Object.fromEntries(SECTIONS.map((s, k) => [s.id, k]));
 const LABEL_STAGGER = 120;
 const LABEL_DRAW = 900; // one label, start to finish (ms)
-const INTRO_PACE = 0.65; // after the intro the labels draw in quicker than that, over the end of the sand
+const INTRO_PACE = 0.78; // after the intro the labels draw in quicker than that, over the end of the sand
 const along = (t: number, from: number, len: number) => Math.min(1, Math.max(0, (t - from) / len));
 /* how far along a label's drawing-in is, t ms after it starts (pace below 1 hurries it): dot, leader, box, words */
 type LabelDraw = { landed: boolean; reach: number; drawn: number; ink: number };
@@ -1168,7 +1168,7 @@ const DitherPiano: React.FC = () => {
         labelsIn.current = performance.now();
         labelsPace.current = INTRO_PACE;
         setIntro('lit');
-        window.setTimeout(() => setIntro('off'), 1300);
+        window.setTimeout(() => setIntro('off'), 1560);
       };
       const finish = () => {
         if (ended) return;

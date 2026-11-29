@@ -944,9 +944,9 @@ body {
 }
 .is-lit .setlist-anchor,
 .is-lit .play,
-.is-lit .mute { animation: box-draw 280ms cubic-bezier(0.2, 0.7, 0.3, 1) 600ms both; }
-.is-lit .play { animation-delay: 660ms; }
-.is-lit .mute { animation-delay: 800ms; }
+.is-lit .mute { animation: box-draw 340ms cubic-bezier(0.2, 0.7, 0.3, 1) 720ms both; }
+.is-lit .play { animation-delay: 790ms; }
+.is-lit .mute { animation-delay: 960ms; }
 
 
 
