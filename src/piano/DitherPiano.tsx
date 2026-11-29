@@ -57,7 +57,7 @@ type Song = { id: string; title: string; by: string };
 const SONGS: Song[] = [
   { id: 'blue', title: 'blue', by: 'yung kai' },
   { id: 'so-easy', title: 'so easy (to fall in love)', by: 'olivia dean' },
-  { id: 'here-with-me', title: 'here with me', by: 'd4vd' },
+  { id: 'die-on-this-hill', title: 'die on this hill', by: 'sienna spiro' },
   { id: 'honeybee', title: 'honeybee', by: 'olivia rodrigo' },
   { id: 'die-with-a-smile', title: 'die with a smile', by: 'lady gaga & bruno mars' },
 ];
