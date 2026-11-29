@@ -94,7 +94,7 @@ const minutesOf = (t: Thought) => Math.max(1, Math.round(plainOf(t.body).split(/
 const srcOf = (src: string) => (/^(https?:)?\//.test(src) ? src : `${process.env.PUBLIC_URL}/thoughts/${src}`);
 
 /* a picture, through the dots on the stage and as it is in colour; padded out to a whole number of lines */
-const SheetImage: React.FC<{ src: string; caption: string; colour: boolean }> = ({ src, caption, colour }) => {
+const SheetImage: React.FC<{ src: string; caption: string; colour: boolean; dot: number }> = ({ src, caption, colour, dot }) => {
   const figRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [aspect, setAspect] = useState<number | null>(null);
@@ -113,8 +113,8 @@ const SheetImage: React.FC<{ src: string; caption: string; colour: boolean }> = 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (colour || !aspect || !canvas) return undefined;
-    return developPhoto(canvas, url, { dot: 2, develop: true, duration: 1 });
-  }, [colour, aspect, url]);
+    return developPhoto(canvas, url, { dot, develop: true, duration: 1 });
+  }, [colour, aspect, url, dot]);
   useLayoutEffect(() => {
     const fig = figRef.current;
     if (!fig) return undefined;
@@ -141,11 +141,11 @@ const SheetImage: React.FC<{ src: string; caption: string; colour: boolean }> = 
   );
 };
 
-const SheetBody: React.FC<{ body: string; colour: boolean }> = ({ body, colour }) => (
+const SheetBody: React.FC<{ body: string; colour: boolean; dot: number }> = ({ body, colour, dot }) => (
   <div className="sheet-body">
     {parseBody(body).map((b, i) => {
       if (b.kind === 'h') return <h3 key={i}>{inline(b.text)}</h3>;
-      if (b.kind === 'img') return <SheetImage key={i} src={b.src} caption={b.caption} colour={colour} />;
+      if (b.kind === 'img') return <SheetImage key={i} src={b.src} caption={b.caption} colour={colour} dot={dot} />;
       if (b.kind === 'tiers') {
         return (
           <div key={i} className="sheet-tiers" role="table" aria-label="tier list">
@@ -177,9 +177,9 @@ const SheetBody: React.FC<{ body: string; colour: boolean }> = ({ body, colour }
   </div>
 );
 
-type Props = { thought: Thought | null; shown: boolean; colour: boolean };
+type Props = { thought: Thought | null; shown: boolean; colour: boolean; dot: number };
 
-export const SheetPage = React.forwardRef<HTMLDivElement, Props>(({ thought, shown, colour }, ref) => {
+export const SheetPage = React.forwardRef<HTMLDivElement, Props>(({ thought, shown, colour, dot }, ref) => {
   const mins = thought ? minutesOf(thought) : 1;
   return (
     <div ref={ref} className={`sheet${shown ? ' is-shown' : ''}`} aria-hidden={!shown} role="dialog" aria-label={thought?.title}>
@@ -197,7 +197,7 @@ export const SheetPage = React.forwardRef<HTMLDivElement, Props>(({ thought, sho
             <span>jian cheng</span>
           </header>
           <h2 className={`sheet-title${thought.title.startsWith('[') ? ' ph' : ''}`}>{thought.title}</h2>
-          <SheetBody body={thought.body} colour={colour} />
+          <SheetBody body={thought.body} colour={colour} dot={dot} />
         </div>
       )}
     </div>

@@ -1994,7 +1994,7 @@ const DitherPiano: React.FC = () => {
               shown={pagesShown}
               back={view > 0}
               next={false}
-              dot={3}
+              dot={narrow ? 1.5 : 1.75}
               colour={colour}
               onTurn={(d) => turnTo(view + d)}
             />
@@ -2008,7 +2008,7 @@ const DitherPiano: React.FC = () => {
             shown={pagesShown}
             back={narrow && view > 0}
             next={view < viewCount - 1}
-            dot={narrow ? 2 : 3}
+            dot={narrow ? 1.5 : 1.75}
             colour={colour}
             onTurn={(d) => turnTo(view + d)}
           />
@@ -2024,14 +2024,14 @@ const DitherPiano: React.FC = () => {
             shown={pagesShown}
             back={false}
             next={false}
-            dot={narrow ? 2 : 3}
+            dot={narrow ? 1.5 : 1.75}
             colour={colour}
             onTurn={() => undefined}
           />
         </div>
       )}
 
-      {(room === 'open' || room === 'leaving') && <Darkroom developing={developing} colour={colour} dot={narrow ? 2 : 3} narrow={narrow} onLeave={requestLeaveRoom} />}
+      {(room === 'open' || room === 'leaving') && <Darkroom developing={developing} colour={colour} dot={narrow ? 1.5 : 1.75} narrow={narrow} onLeave={requestLeaveRoom} />}
 
       {room !== 'closed' && (
         <div className={`iris is-${room}`} aria-hidden="true">
@@ -2158,6 +2158,7 @@ const DitherPiano: React.FC = () => {
 
       {active === 'thoughts' && (
         <SheetPage
+          dot={narrow ? 1.5 : 1.75}
           ref={sheetPageRef}
           thought={sheet ? THOUGHTS[sheet.index] : null}
           shown={!!sheet && sheet.state !== 'opening'}

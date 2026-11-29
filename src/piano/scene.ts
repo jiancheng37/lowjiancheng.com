@@ -1601,7 +1601,7 @@ export const createPianoScene = (
   let H = 1;
   let narrow = false;
   let split = 0.5; // see setSplit
-  let px = 2; // screen pixels per dither dot
+  let px = 1.75; // CSS pixels per dither dot
   let hovered: PartId | null = null;
   /* free orbit around the piano: azimuth (around), polar (up/down), distance (zoom) */
   type Orbit = { az: number; pol: number; dist: number };
@@ -2462,7 +2462,7 @@ export const createPianoScene = (
       H = h;
       const flipped = narrow !== isNarrow || !orbitReady;
       narrow = isNarrow;
-      px = 2;
+      px = narrow ? 1.5 : 1.75;
       if (flipped) resetOrbit();
       applySize();
       camera.aspect = w / h;
