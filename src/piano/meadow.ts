@@ -1195,7 +1195,7 @@ export function* buildMeadow(o: MeadowOptions): Generator<void, Meadow, void> {
     uniforms: {
       uSun: { value: sunDir },
       uZenith: { value: new THREE.Color('#1f63c8') },
-      uMid: { value: new THREE.Color('#4f9be6') },
+      uMid: { value: new THREE.Color('#3f8fe4') },
       uHorizon: { value: haze },
       uGlow: { value: new THREE.Color('#fff1d2') },
     },
@@ -1227,12 +1227,12 @@ export function* buildMeadow(o: MeadowOptions): Generator<void, Meadow, void> {
       void main() {
         vec3 d = normalize(vDir);
         float h = d.y;
-        vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.16, h));
-        col = mix(col, uZenith, smoothstep(0.14, 0.75, h));
+        vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.07, h));
+        col = mix(col, uZenith, smoothstep(0.1, 0.55, h));
         col = mix(col, uHorizon * 0.96, 1.0 - smoothstep(-0.05, 0.0, h));
         vec2 q = d.xz / max(h + 0.12, 0.05);
         float w = sNoise(q * vec2(0.9, 3.2) + 7.0) * 0.6 + sNoise(q * vec2(2.1, 7.0)) * 0.4;
-        col = mix(col, vec3(0.92, 0.95, 1.0), smoothstep(0.62, 0.85, w) * 0.25 * smoothstep(0.08, 0.35, h));
+        col = mix(col, vec3(0.92, 0.95, 1.0), smoothstep(0.68, 0.88, w) * 0.15 * smoothstep(0.08, 0.35, h));
         float s = max(dot(d, normalize(uSun)), 0.0);
         col += uGlow * (pow(s, 6.0) * 0.18 + pow(s, 48.0) * 0.5);
         col += uGlow * smoothstep(0.99955, 0.9998, s) * 6.0;
@@ -1249,8 +1249,8 @@ export function* buildMeadow(o: MeadowOptions): Generator<void, Meadow, void> {
   group.add(sky);
   yield;
 
-  /* ── clouds: one enormous cumulus piled up behind the piano between the two big mountains, banks of mist round
-     the mountains' feet, and smaller cumulus about the rest of the sky, each lit from whichever side the sun is ── */
+  /* ── clouds: banks of mist round the mountains' feet and fair-weather cumulus about the sky, leaving it mostly
+     clear blue, each lit from whichever side the sun is ── */
   const clouds = new THREE.Group();
   clouds.position.set(C.x, 0, C.z);
   /* rendered as volumes where the GPU can, a little smaller than the painted ones (they're soft anyway) */
@@ -1268,8 +1268,6 @@ export function* buildMeadow(o: MeadowOptions): Generator<void, Meadow, void> {
     }
     return paintCumulus(seed, tower, W, H, count);
   }
-  /* drive one of those from the meadow's own slices */
-  let cloudTex: THREE.Texture | null = null;
   {
     const sunFlat = new THREE.Vector2(sunDir.x, sunDir.z).normalize();
     const add = (map: THREE.Texture, a: number, R: number, y: number, w: number, h: number) => {
@@ -1284,17 +1282,6 @@ export function* buildMeadow(o: MeadowOptions): Generator<void, Meadow, void> {
       clouds.add(m);
     };
     const r = rng(93);
-    /* the great one */
-    const great = cumulusTexture(1, 1.35, 2048, 1600, 900);
-    for (let st = great.next(); ; st = great.next()) {
-      if (st.done) {
-        cloudTex = st.value;
-        break;
-      }
-      yield;
-    }
-    add(cloudTex as THREE.Texture, -1.6, 760, -30, 640, 500);
-    yield;
     /* mist banks along the feet of the mountains */
     const mist: THREE.Texture[] = [];
     for (const [seed, tower] of [
@@ -1311,8 +1298,8 @@ export function* buildMeadow(o: MeadowOptions): Generator<void, Meadow, void> {
       }
       yield;
     }
-    [-2.45, -2.1, -1.85, -1.1, -0.8, -1.4, 0.3, 0.55, 1.4, 1.7, 2.6, 2.9].forEach((a, i) => {
-      const w = lerp(220, 380, r());
+    [-2.45, -1.85, -1.1, 0.55, 1.7, 2.9].forEach((a, i) => {
+      const w = lerp(180, 300, r());
       add(mist[i % 2], a + (r() - 0.5) * 0.15, lerp(470, 560, r()), -14, w, w * 0.39);
     });
     /* fair-weather cumulus about the sky */
@@ -1333,7 +1320,7 @@ export function* buildMeadow(o: MeadowOptions): Generator<void, Meadow, void> {
       }
       yield;
     }
-    for (let k = 0; k < 14; k += 1) {
+    for (let k = 0; k < 9; k += 1) {
       const a = r() * Math.PI * 2;
       if (Math.abs(a - (Math.PI * 2 - 1.6)) < 0.35) continue;
       const w = lerp(90, 200, r());

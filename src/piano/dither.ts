@@ -18,7 +18,13 @@ export const STILL = window.matchMedia('(prefers-reduced-motion: reduce)').match
 export const developPhoto = (
   canvas: HTMLCanvasElement,
   src: string,
-  { dot, develop, delay = 0, duration = 1700 }: { dot: number; develop: boolean; delay?: number; duration?: number },
+  {
+    dot,
+    develop,
+    delay = 0,
+    duration = 1700,
+    paper = PAPER_RGB,
+  }: { dot: number; develop: boolean; delay?: number; duration?: number; paper?: number[] },
 ) => {
   let raf = 0;
   let gone = false;
@@ -60,7 +66,7 @@ export const developPhoto = (
       for (let y = 0; y < h; y += 1) {
         for (let x = 0; x < w; x += 1) {
           const i = y * w + x;
-          const c = lum[i] * exposure > BAYER[(y & 7) * 8 + (x & 7)] ? PAPER_RGB : INK_RGB;
+          const c = lum[i] * exposure > BAYER[(y & 7) * 8 + (x & 7)] ? paper : INK_RGB;
           d[i * 4] = c[0];
           d[i * 4 + 1] = c[1];
           d[i * 4 + 2] = c[2];

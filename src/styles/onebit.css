@@ -1,8 +1,8 @@
 @import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Mrs+Saint+Delafield&display=swap');
 
 /* Redaction (Jeremy Mickel / MCKL, SIL Open Font License, see src/fonts/OFL-redaction.txt): a serif that also comes in
-   pixelated cuts. The labels and titles are set in Redaction 20, broken up like the dots; a title develops
-   through the blockier cuts first. In colour they're set in plain Redaction */
+   pixelated cuts. The labels and titles are set in Redaction 20, broken up like the dots; in colour they're set in
+   plain Redaction */
 @font-face {
   font-family: 'Redaction';
   font-style: normal;
@@ -17,22 +17,6 @@
   font-weight: 400;
   font-display: swap;
   src: url('../fonts/redaction-20.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'Redaction 50';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('../fonts/redaction-50.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'Redaction 100';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('../fonts/redaction-100.woff2') format('woff2');
 }
 
 @font-face {
@@ -341,6 +325,11 @@ body {
 .phase-closing .leaders,
 .phase-closing .tags { opacity: 0; }
 
+/* the pig, picked up close: the labels step aside */
+.is-pig .leaders,
+.is-pig .tags { opacity: 0; transition: opacity 200ms ease; }
+.is-pig .tag { pointer-events: none; }
+
 .phase-flying .tag,
 .phase-open .tag,
 .phase-closing .tag { pointer-events: none; }
@@ -506,58 +495,22 @@ body {
 .read-links a {
   display: inline-block;
   margin: 3px 0;
-  padding: 0 6px;
   color: var(--paper);
   font-family: var(--display);
   font-weight: 400;
   font-size: 34px;
   text-decoration: none;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.16em;
 }
 
 .read-links a:hover,
-.read-links a:focus-visible { background: var(--paper); color: var(--ink); outline: none; }
+.read-links a:focus-visible { text-decoration-line: underline; outline: none; }
 .read-email { margin-top: 10px; user-select: all; }
 
-/* the darkroom's reveal: the marking appears, the title's letters switch on in a scattered order. (A section's page
-   comes up through the dither dots instead, from DitherPiano; the overrides below turn this off there) */
-.read-fig,
-.read-title span { opacity: 0; }
-
-.read-body > p,
-.read-body > figure,
-.read-body > ul > li { clip-path: inset(0 100% 0 0); }
-
-.is-shown .read-fig { animation: switch-on 1ms step-start 40ms forwards; }
-.is-shown .read-title span {
-  animation: switch-on 1ms step-start forwards, develop 520ms linear both;
-  animation-delay: calc(120ms + var(--d, 0ms));
-}
-
-/* each letter of a title comes in through Redaction's pixel cuts, blockiest first, like a print developing */
-@keyframes develop {
-  0% { font-family: 'Redaction 100', 'Redaction 20', serif; }
-  45% { font-family: 'Redaction 50', 'Redaction 20', serif; }
-  100% { font-family: 'Redaction 20', serif; }
-}
-/* in colour, a title develops all the way, to plain Redaction */
-@keyframes develop-colour {
-  0% { font-family: 'Redaction 100', 'Redaction', serif; }
-  35% { font-family: 'Redaction 50', 'Redaction', serif; }
-  65% { font-family: 'Redaction 20', 'Redaction', serif; }
-  100% { font-family: 'Redaction', serif; }
-}
-.is-colour .is-shown .read-title span { animation-name: switch-on, develop-colour; }
-
-.is-shown .read-body > p,
-.is-shown .read-body > figure,
-.is-shown .read-body > ul > li {
-  animation: wipe-in 240ms steps(8) forwards;
-  animation-delay: calc(420ms + var(--i, 0) * 70ms);
-}
-
-.reading :is(.read-fig, .read-title span) { opacity: 1; animation: none; }
-.reading .read-body > :is(p, figure),
-.reading .read-body > ul > li { clip-path: none; animation: none; }
+/* a page's marking and title, and a section's paragraphs and rows, come up through the dither dots (riseIn in
+   DitherPiano). The darkroom's stay hidden until the enlarger's light is on */
+.darkroom:not(.is-shown) > header { visibility: hidden; }
 
 @keyframes switch-on { to { opacity: 1; } }
 @keyframes wipe-in { to { clip-path: inset(0 0 0 0); } }
@@ -611,9 +564,17 @@ body {
   color: var(--paper);
 }
 
-.darkroom .read-title { margin-bottom: 0; }
+.darkroom .read-title { margin-bottom: 0; white-space: nowrap; }
 
-.darkroom-close {
+/* the first half of the room's name: both words in one place, only the one in use shown, except while one turns
+   into the other */
+.room-name { display: inline-grid; justify-items: start; }
+.room-name > span { grid-area: 1 / 1; }
+.room-name.is-dark > .room-now,
+.room-name.is-light > .room-was { display: none; }
+
+.darkroom-close,
+.book-close {
   position: fixed;
   top: 16px;
   right: 16px;
@@ -629,8 +590,8 @@ body {
   cursor: pointer;
 }
 
-.darkroom-close:hover,
-.darkroom-close:focus-visible { background: var(--paper); color: var(--ink); outline: none; }
+:is(.darkroom-close, .book-close):hover,
+:is(.darkroom-close, .book-close):focus-visible { background: var(--paper); color: var(--ink); outline: none; }
 
 /* one long line across the room; it scrolls sideways, freely, and the prints hang along it */
 .prints-window {
@@ -726,7 +687,8 @@ body {
 /* the easter egg: every print looked at and the lights come on. A lamp floods in behind the line through the dots;
    halfway the words and frames turn over to dark on light, then the whole room is lit and the photographs take
    their colour back, one after another: the darkroom becomes a lightroom */
-.lamp { position: absolute; inset: 0; z-index: 0; background: #ece8de; visibility: hidden; pointer-events: none; }
+/* fixed, not absolute: on a phone the room scrolls, and the light has to fill the screen, not the top of the column */
+.lamp { position: fixed; inset: 0; z-index: 0; background: #ece8de; visibility: hidden; pointer-events: none; }
 .darkroom.is-switching .lamp { visibility: visible; }
 .darkroom > header,
 .darkroom > .prints-window { position: relative; z-index: 1; color: var(--paper); }
@@ -740,6 +702,10 @@ body {
 
 .darkroom.is-half .print-full,
 .darkroom.is-light .print-full { filter: none; }
+
+/* on a phone, while the room glides back up to its name before the lights come on, it can't be scrolled (the glide
+   still moves it: overflow hidden only stops the visitor) */
+.darkroom.is-glide { overflow: hidden; touch-action: none; }
 
 .print-cap { display: block; margin-top: 8px; font-family: var(--mono); font-size: 11px; opacity: 0; }
 .is-shown .print.is-seen .print-cap { animation: switch-on 1ms step-start forwards; animation-delay: calc(1900ms + var(--n) * 260ms); }
@@ -756,6 +722,7 @@ body {
   transform-origin: 0 0;
   visibility: hidden;
   touch-action: pan-y;
+  container-type: inline-size;
 }
 
 .nb-page.is-shown { visibility: visible; }
@@ -763,6 +730,12 @@ body {
 .nb-inner { display: flex; flex-direction: column; height: 100%; padding: 7% 8% 4%; }
 .nb-head { display: flex; justify-content: space-between; margin-bottom: 14px; font-family: var(--mono); font-size: 10px; line-height: 1; opacity: 0.6; }
 .nb-text { flex: 1; min-height: 0; overflow: hidden; font-family: var(--mono); font-size: 12px; line-height: 1.6; }
+/* the writing is sized to the page, as on paper, so an entry fills the same share of it on any screen: on a spread,
+   about ninety words to the right-hand page; on a phone, the same under its photo */
+@supports (font-size: 1cqw) {
+  .nb-text { font-size: 3.95cqw; line-height: 1.55; }
+  .is-narrow .nb-text { font-size: 3.05cqw; line-height: 1.5; }
+}
 .nb-text p { margin: 0 0 0.8em; }
 .nb-text p:last-child { margin-bottom: 0; }
 .nb-foot { display: flex; justify-content: space-between; align-items: center; height: 22px; margin-top: 8px; font-family: var(--mono); font-size: 11px; }
@@ -781,16 +754,53 @@ body {
 .nb-turn:hover,
 .nb-turn:focus-visible { background: var(--ink); color: var(--paper); outline: none; }
 .nb-opening { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.nb-label { margin: 0 0 4px; font-family: var(--mono); font-size: 11px; opacity: 0.7; }
+/* on a phone, an entry's writing starts under its photo: the print right across the page, its caption on a line of
+   its own underneath */
+.nb-opening.has-text .nb-photo { flex: none; }
+.nb-opening.has-text .nb-photo canvas { flex: none; width: 100%; aspect-ratio: 4 / 3; }
+.nb-opening.has-text .nb-photo figcaption { line-height: 1.4; }
+.nb-opening.has-text .nb-text { margin-top: 12px; }
 .nb-title { margin: 0 0 12px; font-family: var(--display); font-size: 23px; font-weight: 400; line-height: 1.15; }
 .nb-photo { display: flex; flex: 1; flex-direction: column; min-height: 0; margin: 0; }
 .nb-photo canvas { flex: 1; width: 100%; min-height: 0; image-rendering: pixelated; }
 .nb-photo figcaption { margin-top: 6px; font-family: var(--mono); font-size: 10px; opacity: 0.7; }
 
+/* on a phone, the open notebook's contents (NotebookIndex): the entries in a row just above the page, sitting on
+   its top edge, the one you're in underlined (as it is in the list) */
+.nb-index {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-end;
+  justify-content: center;
+  gap: 4px;
+  padding-bottom: 10px;
+  transform-origin: 0 0;
+  visibility: hidden;
+}
+.nb-index.is-shown { visibility: visible; }
+.nb-index button {
+  padding: 3px 7px 4px;
+  border: 0;
+  background: none;
+  color: var(--paper);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.2;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.nb-index button.is-current { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.nb-index button:focus-visible { outline: 1px dashed var(--paper); outline-offset: 2px; }
+
 /* the sheet being turned rides above the pages, and can't be clicked mid-air */
 .nb-page.is-leaf { z-index: 21; visibility: hidden; pointer-events: none; }
 
 /* the list beside it is the contents page */
+.toc button { grid-template-columns: 1fr auto; }
 .toc .fold-mark { font-family: var(--mono); font-size: 11px; opacity: 0.7; }
 .toc li.is-open b { text-decoration: underline; text-underline-offset: 4px; }
 .toc li.is-open .fold-mark { opacity: 1; }
@@ -903,7 +913,8 @@ body {
 .sheet-tier i { padding: 0 7px; font-style: normal; box-shadow: inset 0 0 0 1px var(--rule); }
 
 /* while a thought's being read, the list has gone (DitherPiano dissolves it) and mustn't take clicks */
-.has-sheet .reading { pointer-events: none; }
+.has-sheet .reading,
+.has-book .reading { pointer-events: none; }
 
 
 /* ── the first-visit intro: sand on a plate covers the piano and settles into it, so everything waits; then the labels
@@ -1002,12 +1013,6 @@ body {
 .is-narrow .glyphs li { grid-template-columns: 64px 1fr; }
 
 @media (prefers-reduced-motion: reduce) {
-  .is-shown .read-fig,
-  .is-shown .read-title span { animation: none; opacity: 1; }
-
-  .is-shown .read-body > p,
-  .is-shown .read-body > figure,
-  .is-shown .read-body > ul > li { animation: none; clip-path: none; }
   .fold-body { animation: none; clip-path: none; }
   .iris { display: none; }
 
@@ -1046,9 +1051,12 @@ body {
 
 .onebit { color: var(--paper); transition: --ink 900ms ease, --paper 900ms ease; }
 .onebit::after { transition: opacity 900ms ease; }
+/* what changes by class rather than through the two colours eases over too. Not text colour: that already follows
+   --ink and --paper as they fade, and a transition of its own on top made words fade over, then jump back and fade
+   over again as each element caught up with the one it inherits from */
 .is-turning * {
   transition: background-color 900ms ease, border-color 900ms ease, border-radius 900ms ease, box-shadow 900ms ease,
-    color 900ms ease, opacity 900ms ease !important;
+    opacity 900ms ease !important;
 }
 
 .onebit.is-colour {
@@ -1092,7 +1100,10 @@ body {
 .is-colour .reading { transition: opacity 300ms ease; }
 .is-colour.has-sheet .reading { opacity: 0; }
 /* a thought's page stays paper-coloured in the meadow, as the page under it is */
-.is-colour .sheet { --rule: rgb(31 29 27 / 12%); --sheet-paper: #f6f1e6; --sheet-ink: #1f1d1b; }
+.is-colour .sheet { --rule: rgb(31 29 27 / 12%); --sheet-paper: #ece8de; --sheet-ink: #1f1d1b; }
+/* the notebook's pages are beige paper with dark writing, the same beige as the paper in the scene under them and
+   the photos' paper dots (Notebook.tsx, colourRoom.ts) */
+.is-colour .nb-page { --paper: #e9dbbf; --ink: #1f1d1b; }
 .is-colour .sheet-staves i { height: 1px; background: #1f1d1b; }
 .is-colour :is(.rows, .glyphs, .folds) { border-top: 1px solid var(--line); }
 .is-colour :is(.rows li, .glyphs li, .folds li) { border-bottom: 1px solid var(--line); }

@@ -3,6 +3,7 @@
    text laid exactly over the 3D pages (DitherPiano maps each one onto its
    page with a perspective transform every frame). Each entry opens on a
    left-hand page with its photo; the writing runs on across the pages after.
+   On a phone, one page at a time, the writing starts under a smaller photo.
    ────────────────────────────────────────────────────────────────────────── */
 
 import React, { useEffect, useRef } from 'react';
@@ -10,7 +11,7 @@ import { developPhoto } from './dither';
 import { OFF_KEYS } from './offKeys';
 
 export type NotebookPage =
-  | { kind: 'photo'; entry: number }
+  | { kind: 'photo'; entry: number; paras?: string[] }
   | { kind: 'text'; entry: number; paras: string[] }
   | { kind: 'blank'; entry: number };
 
@@ -24,30 +25,39 @@ export const BookContext = React.createContext<{
 }>({ goTo: () => undefined, current: null, pageOf: () => null });
 
 /* Lay every entry out on pages of the given size, measuring real text in a hidden page so nothing overflows.
-   On a two-page spread each entry starts on a left-hand page; a blank page is slipped in where needed. */
+   On a two-page spread each entry starts on a left-hand page with its photo, and the writing runs on across the
+   pages after; a blank page is slipped in where needed so the next starts on the left again. One page at a time
+   (a phone), the writing starts under a smaller photo and runs on over pages of its own if it has to. The hidden
+   pages sit inside the site's root, so they're styled exactly as the real ones */
 export const layoutNotebook = (size: { w: number; h: number }, single: boolean): NotebookLayout => {
-  const sheet = document.createElement('div');
-  sheet.className = 'nb-page nb-measure';
-  sheet.style.width = `${size.w}px`;
-  sheet.style.height = `${size.h}px`;
-  sheet.innerHTML =
-    '<div class="nb-inner"><header class="nb-head"><span>off the keys</span></header><div class="nb-text"></div><footer class="nb-foot"><span class="nb-num">00</span></footer></div>';
-  document.body.appendChild(sheet);
-  const text = sheet.querySelector('.nb-text') as HTMLElement;
-  const fits = () => text.scrollHeight <= text.clientHeight + 1;
-  const render = (paras: string[]) =>
-    text.replaceChildren(
-      ...paras.map((t) => {
-        const p = document.createElement('p');
-        p.textContent = t;
-        return p;
-      }),
-    );
+  const host = document.querySelector('.onebit') ?? document.body;
+  const measure = (body: string) => {
+    const sheet = document.createElement('div');
+    sheet.className = 'nb-page nb-measure';
+    sheet.style.width = `${size.w}px`;
+    sheet.style.height = `${size.h}px`;
+    sheet.innerHTML = `<div class="nb-inner"><header class="nb-head"><span>off the keys</span></header>${body}<footer class="nb-foot"><span class="nb-num">00</span></footer></div>`;
+    host.appendChild(sheet);
+    return { sheet, text: sheet.querySelector('.nb-text') as HTMLElement };
+  };
+  const plain = measure('<div class="nb-text"></div>');
+  const opening = measure(
+    '<div class="nb-opening has-text"><h3 class="nb-title">x</h3><figure class="nb-photo"><canvas></canvas><figcaption>fig. d.0 — a caption</figcaption></figure><div class="nb-text"></div></div>',
+  );
 
-  const split = (body: string) => {
-    const out: string[][] = [];
-    const queue = body.split(/\n\n+/);
-    let cur: string[] = [];
+  /* fill one page from the front of the queue: whole paragraphs while they fit, then as many words of the next as
+     fit, the rest left at the front of the queue for the page after */
+  const fill = (text: HTMLElement, queue: string[], mayBeEmpty: boolean) => {
+    const fits = () => text.scrollHeight <= text.clientHeight + 1;
+    const render = (paras: string[]) =>
+      text.replaceChildren(
+        ...paras.map((t) => {
+          const p = document.createElement('p');
+          p.textContent = t;
+          return p;
+        }),
+      );
+    const cur: string[] = [];
     while (queue.length) {
       const para = queue.shift()!;
       render([...cur, para]);
@@ -55,7 +65,6 @@ export const layoutNotebook = (size: { w: number; h: number }, single: boolean):
         cur.push(para);
         continue;
       }
-      /* the paragraph runs over: keep as many words as fit, carry the rest to the next page */
       const words = para.split(' ');
       let lo = 0;
       let hi = words.length - 1;
@@ -65,18 +74,14 @@ export const layoutNotebook = (size: { w: number; h: number }, single: boolean):
         if (fits()) lo = mid;
         else hi = mid - 1;
       }
-      if (lo === 0) {
-        if (!cur.length) cur.push(para); // a page too small for even a line: let it run, rather than loop
-        else queue.unshift(para);
-      } else {
+      if (lo > 0) {
         cur.push(words.slice(0, lo).join(' '));
         queue.unshift(words.slice(lo).join(' '));
-      }
-      out.push(cur);
-      cur = [];
+      } else if (!cur.length && !mayBeEmpty) cur.push(para); // a page too small for even a line: let it run, rather than loop
+      else queue.unshift(para);
+      break;
     }
-    if (cur.length) out.push(cur);
-    return out;
+    return cur;
   };
 
   const pages: NotebookPage[] = [];
@@ -84,18 +89,29 @@ export const layoutNotebook = (size: { w: number; h: number }, single: boolean):
   OFF_KEYS.forEach((entry, i) => {
     if (!single && pages.length % 2 === 1) pages.push({ kind: 'blank', entry: i - 1 });
     starts.push(pages.length);
-    pages.push({ kind: 'photo', entry: i });
-    split(entry.body).forEach((paras) => pages.push({ kind: 'text', entry: i, paras }));
+    const queue = entry.body.split(/\n\n+/);
+    pages.push(single ? { kind: 'photo', entry: i, paras: fill(opening.text, queue, true) } : { kind: 'photo', entry: i });
+    while (queue.length) pages.push({ kind: 'text', entry: i, paras: fill(plain.text, queue, false) });
   });
   if (!single && pages.length % 2 === 1) pages.push({ kind: 'blank', entry: OFF_KEYS.length - 1 });
-  sheet.remove();
+  plain.sheet.remove();
+  opening.sheet.remove();
   return { pages, starts };
 };
 
-/* an entry's opening page: what it is, its title, and its photo developing onto the paper. A photo develops
+/* an entry's opening page: its name, and its photo developing onto the paper. A photo develops
    once; met again (say, after riding over on a turning page) it's simply there */
 const developed = new Set<number>();
-const PhotoPage: React.FC<{ entry: number; shown: boolean; dot: number }> = ({ entry, shown, dot }) => {
+/* in colour the notebook's paper is a warmer beige than the site's off-white, and the photos' paper dots with it
+   (the same as .is-colour .nb-page in onebit.css and the scene's paper in colourRoom.ts) */
+const BEIGE_RGB = [233, 219, 191];
+const PhotoPage: React.FC<{ entry: number; shown: boolean; dot: number; colour: boolean; paras?: string[] }> = ({
+  entry,
+  shown,
+  dot,
+  colour,
+  paras,
+}) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const e = OFF_KEYS[entry];
   const src = `${process.env.PUBLIC_URL}/off/${e.photo}`;
@@ -104,18 +120,25 @@ const PhotoPage: React.FC<{ entry: number; shown: boolean; dot: number }> = ({ e
     if (!canvas) return undefined;
     const first = shown && !developed.has(entry);
     if (shown) developed.add(entry);
-    return developPhoto(canvas, src, { dot, develop: shown, delay: first ? 200 : 0, duration: first ? 1300 : 1 });
-  }, [src, shown, dot, entry]);
+    const paper = colour ? BEIGE_RGB : undefined;
+    return developPhoto(canvas, src, { dot, develop: shown, delay: first ? 200 : 0, duration: first ? 1300 : 1, paper });
+  }, [src, shown, dot, entry, colour]);
   return (
-    <div className="nb-opening">
-      <p className="nb-label">{e.label}</p>
-      <h3 className="nb-title">{e.title}</h3>
+    <div className={`nb-opening${paras ? ' has-text' : ''}`}>
+      <h3 className="nb-title">{e.label}.</h3>
       <figure className="nb-photo">
         <canvas ref={canvasRef} role="img" aria-label={e.alt} />
         <figcaption>
           fig. d.{entry + 1} — {e.caption}
         </figcaption>
       </figure>
+      {paras && (
+        <div className="nb-text">
+          {paras.map((t) => (
+            <p key={t.slice(0, 24)}>{t}</p>
+          ))}
+        </div>
+      )}
     </div>
   );
 };
@@ -128,13 +151,14 @@ type PageProps = {
   back: boolean;
   next: boolean;
   dot: number;
+  colour: boolean;
   onTurn: (dir: 1 | -1) => void;
   side: 'left' | 'right' | 'leaf';
 };
 
 /* one page of the open book; swipe across it, or use the corner arrows, to turn */
 export const NotebookPageView = React.forwardRef<HTMLDivElement, PageProps>(
-  ({ page, number, size, shown, back, next, dot, onTurn, side }, ref) => {
+  ({ page, number, size, shown, back, next, dot, colour, onTurn, side }, ref) => {
     const swipe = useRef<number | null>(null);
     const entry = page ? OFF_KEYS[page.entry] : null;
     return (
@@ -159,7 +183,7 @@ export const NotebookPageView = React.forwardRef<HTMLDivElement, PageProps>(
             <span>off the keys</span>
             <span>{page && page.kind !== 'blank' ? entry?.label : ''}</span>
           </header>
-          {page?.kind === 'photo' && <PhotoPage entry={page.entry} shown={shown} dot={dot} />}
+          {page?.kind === 'photo' && <PhotoPage entry={page.entry} shown={shown} dot={dot} colour={colour} paras={page.paras} />}
           {page?.kind === 'text' && (
             <div className="nb-text">
               {page.paras.map((t, i) => (
@@ -194,6 +218,35 @@ export const NotebookPageView = React.forwardRef<HTMLDivElement, PageProps>(
 );
 NotebookPageView.displayName = 'NotebookPageView';
 
+/* on a phone, the open notebook's contents: the entries in a row just above the page, the one you're in marked;
+   tap one and the pages flick through to it. Laid over the scene the way the page is (its corners, then lifted
+   clear of its top edge), so it sits on the page wherever the camera has it */
+export const INDEX_ROOM = 56; // px above the page's top edge, enough for the row to wrap once on a small phone
+type IndexProps = { width: number; shown: boolean; current: number | null; onPick: (entry: number) => void };
+export const NotebookIndex = React.forwardRef<HTMLElement, IndexProps>(({ width, shown, current, onPick }, ref) => (
+  <nav
+    ref={ref}
+    className={`nb-index${shown ? ' is-shown' : ''}`}
+    style={{ width, height: INDEX_ROOM }}
+    aria-label="Entries"
+    aria-hidden={!shown}
+  >
+    {OFF_KEYS.map((e, i) => (
+      <button
+        key={e.label}
+        type="button"
+        className={i === current ? 'is-current' : undefined}
+        aria-current={i === current ? 'true' : undefined}
+        tabIndex={shown ? 0 : -1}
+        onClick={() => onPick(i)}
+      >
+        {e.label}
+      </button>
+    ))}
+  </nav>
+));
+NotebookIndex.displayName = 'NotebookIndex';
+
 /* the CSS transform that lays a w×h box exactly onto a quad on screen (corners TL, TR, BR, BL as x,y pairs) */
 export const quadTransform = (w: number, h: number, q: number[]) => {
   const [x0, y0, x1, y1, x2, y2, x3, y3] = q;
@@ -216,23 +269,28 @@ export const quadTransform = (w: number, h: number, q: number[]) => {
 /* the pages arrive and leave through the dots: a 4×4 ordered pattern, three CSS pixels a cell like the scene's own
    dither, filling in (or emptying out) one level at a time */
 const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-const DOT_MASKS = Array.from({ length: 17 }, (_, level) => {
-  const cells = BAYER4.map((v, i) => (v < level ? `<rect x='${(i % 4) * 3}' y='${Math.floor(i / 4) * 3}' width='3' height='3'/>` : '')).join('');
+const dotTile = (shown: (v: number) => boolean) => {
+  const cells = BAYER4.map((v, i) => (shown(v) ? `<rect x='${(i % 4) * 3}' y='${Math.floor(i / 4) * 3}' width='3' height='3'/>` : '')).join('');
   const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' shape-rendering='crispEdges'>${cells}</svg>`;
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
-});
+};
+const DOT_MASKS = Array.from({ length: 17 }, (_, level) => dotTile((v) => v < level));
+/* the same turned inside out: just the dots a level leaves empty, so one thing can go out through exactly the dots
+   another comes in by */
+const DOT_HOLES = Array.from({ length: 17 }, (_, level) => dotTile((v) => v >= level));
 
-export const setDotMask = (el: HTMLElement, level: number) => {
+export const setDotMask = (el: HTMLElement, level: number, holes = false) => {
   const style = el.style as CSSStyleDeclaration & { webkitMaskImage: string; webkitMaskSize: string };
-  if (level >= 16) {
+  if (holes ? level <= 0 : level >= 16) {
     style.maskImage = '';
     style.webkitMaskImage = '';
     style.maskSize = '';
     style.webkitMaskSize = '';
     return;
   }
-  style.maskImage = DOT_MASKS[Math.max(0, level)];
-  style.webkitMaskImage = DOT_MASKS[Math.max(0, level)];
+  const mask = (holes ? DOT_HOLES : DOT_MASKS)[Math.min(16, Math.max(0, level))];
+  style.maskImage = mask;
+  style.webkitMaskImage = mask;
   style.maskSize = '12px 12px';
   style.webkitMaskSize = '12px 12px';
 };

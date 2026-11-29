@@ -34,7 +34,7 @@ export type FrameInfo = {
   leaf: LeafQuads | null;
   flicks: number;
 };
-export type Pick = { part: PartId | null; midi: number | null; camera: boolean; book: boolean; dandelion: boolean };
+export type Pick = { part: PartId | null; midi: number | null; camera: boolean; book: boolean; dandelion: boolean; pig: boolean };
 
 /* a transcribed performance: notes as [onset s, offset s, midi, velocity], sustain pedal as [down s, up s],
    and the beat, as the times the metronome should land on */
@@ -80,6 +80,11 @@ export type PianoScene = {
   blowDandelion: (onTurn: (colour: boolean) => void) => void;
   /* the notebook on the bench: lean in and open it, turn its pages, close it again */
   openBook: (onOpen: () => void) => void;
+  /* the carved pig on the treble end of the case: come in close to it, turn it by `turn` radians (it carries on a
+     little when let go), and go back out to where the camera was */
+  openPig: (onDone?: () => void) => void;
+  closePig: (onDone?: () => void) => void;
+  spinPig: (turn: number) => void;
   closeBook: (onClosed?: () => void) => void;
   turnPage: (dir: 1 | -1, flicks: number, onDone?: () => void) => void;
   resetBook: () => void;
@@ -209,7 +214,7 @@ const sheetTexture = (title: string) => {
   c.width = 256;
   c.height = 352;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#f3f0e7';
+  g.fillStyle = '#ece8de'; // the site's paper
   g.fillRect(0, 0, c.width, c.height);
   g.fillStyle = '#111';
   g.font = 'italic 22px Georgia, serif';
@@ -229,7 +234,7 @@ const scaleTexture = () => {
   c.width = 128;
   c.height = 512;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#efe6cf';
+  g.fillStyle = '#ece8de';
   g.fillRect(0, 0, c.width, c.height);
   g.fillStyle = '#2a2420';
   g.font = '500 15px Georgia, serif';
@@ -738,6 +743,9 @@ export const createPianoScene = (
       { part: 'thoughts', shadow: false },
     );
     page.position.set(x, 0.16, 0.01);
+    /* in colour the page is shown as it is, the site's own paper, rather than tinted blue by the meadow's sky, so it
+       matches the page of writing that opens over it */
+    page.userData.colourMat = new THREE.MeshBasicMaterial({ map: (page.material as THREE.MeshLambertMaterial).map, toneMapped: false });
     page.add(scoreFor(11 + i * 7));
     desk.add(page);
   });
@@ -1048,6 +1056,169 @@ export const createPianoScene = (
   rodTilt.add(hub);
   metronome.add(rodTilt);
   piano.add(metronome);
+
+  /* a little carved wooden pig on the treble end of the case, hugging an orange, sitting on a slice of log: knife
+     cuts everywhere, so it's all flat facets, painted pink at the ears, snout, paws and feet. No label: it's there to
+     be found. Pointed at, it can be picked up close and turned round */
+  const pig = new THREE.Group();
+  pig.position.set(0.58, 0.945, -0.13);
+  pig.rotation.y = -0.35;
+  /* the pig itself, which turns; the log it sits on stays put */
+  const pigBody = new THREE.Group();
+  pig.add(pigBody);
+  /* each colour as itself on the stage (the dots take its brightness) and carved-flat in colour */
+  const carved = (hex: number) => {
+    const m = new THREE.MeshLambertMaterial({ color: hex, flatShading: true });
+    m.userData.colourMat = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.85, flatShading: true });
+    return m;
+  };
+  const pigWood = carved(0xf2ad94); // the pig itself: a warm peachy pink, like the real thing
+  const pigPink = carved(0xe27a86); // ears, snout, paws and soles, a deeper pink
+  const pigBlack = carved(0x161414);
+  const orangeSkin = carved(0xf0782a);
+  const leafGreen = carved(0x4ba83d);
+  /* the log slice: a sawn face with its growth rings, a darker ring of sapwood and a crack or two, and rough bark
+     round the edge, both painted once into textures */
+  const seeded = (seed: number) => {
+    let t = seed;
+    return () => {
+      t = (t * 16807) % 2147483647;
+      return (t - 1) / 2147483646;
+    };
+  };
+  const sawnFace = (() => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const g = c.getContext('2d')!;
+    const r = seeded(41);
+    const grad = g.createRadialGradient(128, 128, 4, 128, 128, 128);
+    grad.addColorStop(0, '#e8cfa6');
+    grad.addColorStop(0.75, '#d9b88a');
+    grad.addColorStop(0.92, '#c79c6c');
+    grad.addColorStop(1, '#7a5233');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 256, 256);
+    /* growth rings, a little wobbly and uneven */
+    for (let k = 4; k < 118; k += 3 + r() * 4) {
+      g.strokeStyle = `rgba(120, 80, 45, ${0.18 + r() * 0.25})`;
+      g.lineWidth = 0.6 + r() * 1.2;
+      g.beginPath();
+      const wob = r() * Math.PI * 2;
+      for (let a = 0; a <= Math.PI * 2 + 0.01; a += 0.06) {
+        const rr = k * (1 + 0.035 * Math.sin(a * 3 + wob) + 0.02 * Math.sin(a * 7 + wob * 2));
+        const x = 128 + Math.cos(a) * rr;
+        const y = 128 + Math.sin(a) * rr;
+        if (a === 0) g.moveTo(x, y);
+        else g.lineTo(x, y);
+      }
+      g.stroke();
+    }
+    /* the pith, and a few drying cracks out from it */
+    g.fillStyle = '#8a5a35';
+    g.beginPath();
+    g.arc(128, 128, 3, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = 'rgba(70, 42, 22, 0.7)';
+    for (let i = 0; i < 3; i += 1) {
+      const a = r() * Math.PI * 2;
+      g.lineWidth = 1 + r();
+      g.beginPath();
+      g.moveTo(128 + Math.cos(a) * 6, 128 + Math.sin(a) * 6);
+      g.lineTo(128 + Math.cos(a + (r() - 0.5) * 0.2) * (40 + r() * 50), 128 + Math.sin(a + (r() - 0.5) * 0.2) * (40 + r() * 50));
+      g.stroke();
+    }
+    /* saw marks: faint straight scratches across the face */
+    g.strokeStyle = 'rgba(255, 240, 215, 0.12)';
+    g.lineWidth = 1;
+    for (let y = 6; y < 256; y += 5 + r() * 4) {
+      g.beginPath();
+      g.moveTo(0, y);
+      g.lineTo(256, y + (r() - 0.5) * 6);
+      g.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  })();
+  const barkSkin = (() => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 64;
+    const g = c.getContext('2d')!;
+    const r = seeded(42);
+    g.fillStyle = '#4e3220';
+    g.fillRect(0, 0, 256, 64);
+    /* ridges and fissures running up the bark */
+    for (let x = 0; x < 256; x += 2 + r() * 5) {
+      const light = r() < 0.5;
+      g.strokeStyle = light ? `rgba(130, 95, 65, ${0.4 + r() * 0.4})` : `rgba(25, 15, 8, ${0.5 + r() * 0.4})`;
+      g.lineWidth = 1 + r() * 2.5;
+      g.beginPath();
+      g.moveTo(x, 0);
+      g.lineTo(x + (r() - 0.5) * 8, 64);
+      g.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.repeat.set(2, 1);
+    return tex;
+  })();
+  const textured = (map: THREE.Texture) => {
+    const m = new THREE.MeshLambertMaterial({ map });
+    m.userData.colourMat = new THREE.MeshStandardMaterial({ map, roughness: 0.9 });
+    return m;
+  };
+  const logTop = textured(sawnFace);
+  const logBark = textured(barkSkin);
+  const pigBit = (geo: THREE.BufferGeometry, mat: THREE.MeshLambertMaterial, x: number, y: number, z: number, on: THREE.Group = pigBody) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.userData.colourMat = mat.userData.colourMat;
+    m.userData.pig = true;
+    pickables.push(m);
+    on.add(m);
+    return m;
+  };
+  const lump = (r: number, sx = 1, sy = 1, sz = 1) => new THREE.DodecahedronGeometry(r, 0).scale(sx, sy, sz);
+  /* the log: bark round the side, pale rings on top */
+  pigBit(new THREE.CylinderGeometry(0.05, 0.053, 0.018, 22), logBark, 0, 0.009, 0, pig);
+  pigBit(new THREE.CircleGeometry(0.049, 22).rotateX(-Math.PI / 2), logTop, 0, 0.0182, 0, pig);
+  const sit = 0.018; // the log's top: the pig stands on it
+  /* body and head, a squat block each */
+  pigBit(lump(0.031, 1, 0.95, 0.85), pigWood, 0, sit + 0.029, 0);
+  pigBit(lump(0.029, 1.1, 0.88, 0.9), pigWood, 0, sit + 0.067, 0.002);
+  /* ears, pink inside */
+  [-1, 1].forEach((s) => {
+    const ear = pigBit(new THREE.ConeGeometry(0.0095, 0.014, 4), pigWood, s * 0.022, sit + 0.093, -0.002);
+    ear.rotation.set(0, Math.PI / 4, -s * 0.45);
+    const inner = pigBit(new THREE.BoxGeometry(0.008, 0.008, 0.002), pigPink, s * 0.022, sit + 0.091, 0.0045);
+    inner.rotation.z = -s * 0.45;
+  });
+  /* the snout, nostrils and eyes */
+  pigBit(new THREE.CylinderGeometry(0.0115, 0.0125, 0.009, 8).rotateX(Math.PI / 2), pigPink, 0, sit + 0.061, 0.026);
+  [-1, 1].forEach((s) => {
+    pigBit(new THREE.BoxGeometry(0.002, 0.003, 0.002), pigBlack, s * 0.0038, sit + 0.061, 0.031);
+    pigBit(new THREE.BoxGeometry(0.003, 0.0035, 0.003), pigBlack, s * 0.0115, sit + 0.074, 0.0245);
+  });
+  /* the orange, hugged to its middle, a leaf on top, the paws either side of it */
+  const orange = pigBit(new THREE.IcosahedronGeometry(0.0135, 1).scale(1, 1, 0.82), orangeSkin, 0, sit + 0.033, 0.025);
+  orange.rotation.y = 0.2;
+  pigBit(new THREE.BoxGeometry(0.009, 0.0022, 0.0015), leafGreen, 0, sit + 0.039, 0.036);
+  pigBit(new THREE.BoxGeometry(0.0022, 0.009, 0.0015), leafGreen, 0, sit + 0.039, 0.036);
+  [-1, 1].forEach((s) => {
+    pigBit(lump(0.0085, 0.9, 1.1, 0.9), pigPink, s * 0.0185, sit + 0.034, 0.023);
+    /* feet, stuck out in front, pink on the soles */
+    pigBit(lump(0.0095, 1, 0.65, 1.25), pigWood, s * 0.017, sit + 0.006, 0.02);
+    pigBit(new THREE.BoxGeometry(0.011, 0.007, 0.002), pigPink, s * 0.017, sit + 0.006, 0.0318);
+  });
+  piano.add(pig);
+  let pigVel = 0; // radians a frame, still turning after a spin is let go
+  let pigSpunAt = 0;
 
   /* the bench, a camera, a stack of music — "off the keys". An adjustable concert bench: a thick stitched cushion,
      the height mechanism in the shadow under it, a winding knob at each end, and a lacquered frame on tapered legs.
@@ -1594,6 +1765,19 @@ export const createPianoScene = (
 
   /* notebook state: whether the camera is leaning over it, the cover's swing, and page turns in flight */
   let bookMode = false;
+  /* the pig, picked up close: front-on, a little from the right and above, near enough that it fills a good part of
+     the screen */
+  let pigMode = false;
+  const pigMid = () => {
+    piano.updateMatrixWorld(true);
+    return pig.localToWorld(V(0, 0.055, 0));
+  };
+  const pigView = (): View => {
+    const target = pigMid();
+    const d = narrow ? 0.62 : 0.4;
+    const pos = target.clone().add(V(0.28, 0.32, 1).normalize().multiplyScalar(d));
+    return { pos, target, off: 0 };
+  };
   let coverAnim: { from: number; to: number; t0: number; dur: number; done?: () => void } | null = null;
   const leafQueue: { from: number; to: number; dur: number; gap: number; done?: () => void }[] = [];
   let leafAnim: { from: number; to: number; t0: number; dur: number; done?: () => void } | null = null;
@@ -1614,7 +1798,8 @@ export const createPianoScene = (
     return [((p.x + 1) / 2) * W, ((1 - p.y) / 2) * H];
   };
 
-  /* lean over the open spread (or just the right-hand page on a phone), sized so it fits beside the text */
+  /* lean over the open spread, sized so it fits beside the text; on a phone, come down over just the right-hand
+     page, nearly square on, until it fills the screen (the list steps aside while it's open) */
   const bookView = (): View => {
     book.updateMatrixWorld(true);
     const centre = book.localToWorld(narrow ? V(SPINE + 0.002 + BOOK.pw / 2, PAGE_Y, 0) : V(SPINE, PAGE_Y, 0));
@@ -1622,11 +1807,11 @@ export const createPianoScene = (
     const t = 2 * Math.tan(THREE.MathUtils.degToRad((narrow ? HOME.narrow.fov : HOME.wide.fov) / 2));
     const aspect = W / Math.max(1, H);
     const d = narrow
-      ? Math.max(0.31 / (0.48 * t), 0.23 / (0.9 * t * aspect))
+      ? Math.max(BOOK.pd / (0.86 * t), BOOK.pw / (0.92 * t * aspect))
       : Math.max(0.42 / (0.5 * t * aspect), 0.33 / (0.9 * t));
-    const tilt = 0.3;
+    const tilt = narrow ? 0.08 : 0.3;
     const pos = centre.clone().addScaledVector(V(0, 1, 0), d * Math.cos(tilt)).addScaledVector(fwd, d * Math.sin(tilt));
-    return { pos, target: centre, off: 1 };
+    return { pos, target: centre, off: narrow ? 0 : 1 };
   };
   /* the thought's page: the left-hand sheet on the music desk, 0.2 × 0.27, its corners and middle in the world */
   let sheetMode = false;
@@ -1725,7 +1910,6 @@ export const createPianoScene = (
   const trailPt = new THREE.Vector3();
   /* how wide each seed's streak of colour opens, so they don't all grow in step */
   const BLOOM_SIZE = Array.from({ length: CARRIERS }, (_, k) => 0.6 + ((k * 0.618034) % 1) * 0.75);
-  const FLICKER = [0.3, 1.15, 0.45, 1.25, 0.7, 1.1];
   const applySize = () => {
     const lw = Math.max(1, Math.round(W / px));
     const lh = Math.max(1, Math.round(H / px));
@@ -1768,6 +1952,12 @@ export const createPianoScene = (
     pendulumRest += ((socialHot ? 1 : 0) - pendulumRest) * Math.min(1, dt * 4);
     angle *= 1 - pendulumRest;
     swing.rotation.z = angle;
+    /* the pig, still turning a little after it's let go */
+    if (pigVel !== 0 && performance.now() - pigSpunAt > 60) {
+      pigBody.rotation.y += pigVel * dt * 60;
+      pigVel *= Math.pow(0.93, dt * 60);
+      if (Math.abs(pigVel) < 0.0004) pigVel = 0;
+    }
     /* the marks: the one pointed at comes up once any other has nearly gone */
     const clearOf = (kind: SocialKind) => marks.every((k) => k.kind === kind || k.amt < 0.15);
     marks.forEach((k) => {
@@ -1970,7 +2160,7 @@ export const createPianoScene = (
       cur.target.copy(v.target);
       cur.off = 0;
     }
-    if (!tween && resting === null && !intro && !concert) {
+    if (!tween && resting === null && !intro && !concert && !pigMode) {
       const k = reduceMotion ? 1 : 0.18;
       orbit.az += (orbitGoal.az - orbit.az) * k;
       orbit.pol += (orbitGoal.pol - orbit.pol) * k;
@@ -2023,8 +2213,6 @@ export const createPianoScene = (
         wave = 1 - back;
         seedClock = FLIGHT_BACK * (1 - back);
         if (w >= 1) shiver = Math.max(shiver, Math.exp(-(e - 1600) / 400));
-        /* and once it's dark again, the stage light catches */
-        if (e > 1650 && e < 2100) flick = FLICKER[Math.min(FLICKER.length - 1, Math.floor((e - 1650) / 75))];
         if (e >= 2100) {
           shift = null;
           setHiRes(false);
@@ -2069,6 +2257,8 @@ export const createPianoScene = (
 
     const goal = sheetMode
       ? { pt: sheetMid, r: 0.6, s: 0.2 }
+      : pigMode
+      ? { pt: pigMid(), r: 0.4, s: 0.5 }
       : resting
       ? { pt: resting === 'name' ? nameCentre() : ANCHORS[resting], r: 0.34, s: 0.62 }
       : hovered
@@ -2293,13 +2483,14 @@ export const createPianoScene = (
       raycaster.setFromCamera(ndc, camera);
       /* the dandelion only counts once it's grown; until then it's not in the way of anything behind it */
       const hit = raycaster.intersectObjects(pickables, false).find((h) => !h.object.userData.dandelion || dandVis > 0.5);
-      if (!hit) return { part: null, midi: null, camera: false, book: false, dandelion: false };
-      if (hit.object.userData.dandelion) return { part: null, midi: null, camera: false, book: false, dandelion: true };
+      if (!hit) return { part: null, midi: null, camera: false, book: false, dandelion: false, pig: false };
+      if (hit.object.userData.dandelion) return { part: null, midi: null, camera: false, book: false, dandelion: true, pig: false };
+      if (hit.object.userData.pig) return { part: null, midi: null, camera: false, book: false, dandelion: false, pig: true };
       const part = (hit.object.userData.part as PartId) ?? null;
       let midi: number | null = null;
       if (hit.object === whiteKeys && hit.instanceId !== undefined) midi = WHITE_KEYS[hit.instanceId].midi;
       if (hit.object === blackKeys && hit.instanceId !== undefined) midi = BLACK_KEYS[hit.instanceId].midi;
-      return { part, midi, camera: hit.object.userData.camera === true, book: hit.object.userData.book === true, dandelion: false };
+      return { part, midi, camera: hit.object.userData.camera === true, book: hit.object.userData.book === true, dandelion: false, pig: false };
     },
     blowDandelion(onTurn) {
       if (shift) return;
@@ -2330,12 +2521,12 @@ export const createPianoScene = (
       hovered = part;
     },
     orbitBy(dAz, dPol) {
-      if (resting || tween) return;
+      if (resting || tween || pigMode) return;
       orbitGoal.az += dAz;
       orbitGoal.pol = clamp(orbitGoal.pol + dPol, POLAR_MIN, POLAR_MAX);
     },
     zoomBy(factor) {
-      if (resting || tween) return;
+      if (resting || tween || pigMode) return;
       orbitGoal.dist = clamp(orbitGoal.dist * factor, DIST_MIN, distMax());
     },
     resetView() {
@@ -2434,6 +2625,24 @@ export const createPianoScene = (
         onDone?.();
       });
     },
+    openPig(onDone) {
+      if (pigMode || tween) return;
+      pigMode = true;
+      flyView(pigView(), onDone);
+    },
+    closePig(onDone) {
+      if (!pigMode) return;
+      orbit = { ...orbitGoal };
+      flyView(homeView(), () => {
+        pigMode = false;
+        onDone?.();
+      });
+    },
+    spinPig(turn) {
+      pigBody.rotation.y += turn;
+      pigVel = turn;
+      pigSpunAt = performance.now();
+    },
     openBook(onOpen) {
       bookMode = true;
       let pending = 2;
@@ -2461,6 +2670,13 @@ export const createPianoScene = (
       if (reduceMotion) {
         flap.rotation.z = 0;
         flyView(closeView('off'), back);
+        return;
+      }
+      /* on a phone the camera is right down over the page, so the cover would come up in its face and blank the
+         screen: rise away first, and let the cover come down once there's room to see it close */
+      if (narrow) {
+        flyView(closeView('off'), back);
+        coverAnim = { from: flap.rotation.z, to: 0, t0: performance.now() + 200, dur: 620 };
         return;
       }
       coverAnim = { from: flap.rotation.z, to: 0, t0: performance.now(), dur: 620 };

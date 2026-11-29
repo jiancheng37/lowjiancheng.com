@@ -264,7 +264,9 @@ export const revealSheet = (page: HTMLElement, soft: boolean, still: boolean) =>
     requestAnimationFrame(tick);
   });
 
-/* the page going back into the dots (or fading, in colour), leaving the 3D page under it */
+/* the page going: the opening run backwards. The words go first, the rules under them gather back up into the
+   étude's staves, and then the paper goes into the dots (or fades, in colour), leaving the 3D page under it, its
+   notes there on the very same staves */
 export const hideSheet = (page: HTMLElement, soft: boolean, still: boolean) =>
   new Promise<void>((resolve) => {
     if (still) {
@@ -272,12 +274,37 @@ export const hideSheet = (page: HTMLElement, soft: boolean, still: boolean) =>
       resolve();
       return;
     }
+    const lines = Array.from(page.querySelectorAll<HTMLElement>('.sheet-staves i'));
+    const text = page.querySelector<HTMLElement>('.sheet-scroll');
+    const body = page.querySelector<HTMLElement>('.sheet-body');
+    const h = page.clientHeight;
+    const lh = body ? parseFloat(getComputedStyle(body).lineHeight) || 22 : 22;
+    /* where the rules are now, with the writing scrolled however far it's been read */
+    const top = (body ? body.offsetTop : h * 0.3) - (text ? text.scrollTop : 0);
+    const home = lines.map((el) => el.offsetTop);
+    const rule = lines.map((_, i) => top + (i + 1) * lh - 2);
+    const set = (t: number) => {
+      if (text) show(text, 1 - clamp01(t / 360), soft);
+      const e = easeInOut(clamp01((t - 220) / 680));
+      const come = clamp01((t - 200) / 240);
+      lines.forEach((el, i) => {
+        el.style.transform = `translateY(${Math.round((rule[i] - home[i]) * (1 - e))}px)`;
+        /* a rule off the page comes back in as it nears it */
+        const onPage = rule[i] > -4 && rule[i] < h - 12;
+        el.style.opacity = String(onPage ? come : Math.min(come, e));
+      });
+      show(page, 1 - clamp01((t - 960) / 300), soft);
+    };
+    set(0);
     const t0 = performance.now();
     const tick = (now: number) => {
-      const p = clamp01((now - t0) / 300);
-      show(page, 1 - p, soft);
-      if (p < 1) requestAnimationFrame(tick);
-      else resolve();
+      const t = now - t0;
+      set(t);
+      if (t < 1260) requestAnimationFrame(tick);
+      else {
+        set(10000);
+        resolve();
+      }
     };
     requestAnimationFrame(tick);
   });

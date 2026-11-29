@@ -3,7 +3,7 @@ import { GlyphKey } from './nameDots';
 import { createPianoScene, FrameInfo, PartId, PART_IDS, PianoScene, ScreenPoint, SocialKind, SongTrack } from './scene';
 import { developPhoto, STILL } from './dither';
 import { GALLERY, Photo } from './gallery';
-import { BookContext, dissolve, layoutNotebook, NotebookPageView, quadTransform, setDotMask } from './Notebook';
+import { BookContext, dissolve, INDEX_ROOM, layoutNotebook, NotebookIndex, NotebookPageView, quadTransform, setDotMask } from './Notebook';
 import { OFF_KEYS } from './offKeys';
 import { createPianoSound } from './pianoSound';
 import { playSand, SandRun } from './sand';
@@ -254,8 +254,7 @@ const OffTheKeys: React.FC = () => {
         return (
           <li key={p.label} className={current === i ? 'is-open' : ''}>
             <button type="button" onClick={() => goTo(i)} aria-current={current === i ? 'page' : undefined}>
-              <span className="row-k">{p.label}</span>
-              <b>{p.title}</b>
+              <b>{p.label}</b>
               <span className="fold-mark" aria-hidden="true">
                 {page ? `p. ${page}` : '→'}
               </span>
@@ -399,24 +398,31 @@ const PAGES: Record<PartId, { title: string; body: React.ReactNode }> = {
   },
 };
 
-/* a heading whose letters switch on in a scattered order, like a dither filling in */
-const DitherTitle: React.FC<{ text: string; id: string }> = ({ text, id }) => {
-  const chars = Array.from(text);
-  const order = chars
-    .map((_, i) => ({ i, k: Math.sin((i + 1) * 12.9898 + text.length * 78.233) * 43758.5453 }))
-    .map((o) => ({ ...o, k: o.k - Math.floor(o.k) }))
-    .sort((a, b) => a.k - b.k)
-    .reduce<Record<number, number>>((acc, o, rank) => ({ ...acc, [o.i]: rank }), {});
-  const step = Math.min(28, 320 / Math.max(1, chars.length));
-  return (
-    <h2 id={id} className="read-title" aria-label={text}>
-      {chars.map((c, i) => (
-        <span key={i} aria-hidden="true" style={{ '--d': `${Math.round(order[i] * step)}ms` } as React.CSSProperties}>
-          {c}
-        </span>
-      ))}
-    </h2>
-  );
+/* a page's words come up through the dither dots, sparse to solid, the way the labels' words do: each block a beat
+   after the one above, the title a little slower. In colour they fade in instead. Call it before the first paint so
+   nothing shows solid for a frame; it returns a stop that leaves everything shown */
+const riseIn = (blocks: HTMLElement[], soft: boolean) => {
+  const show = (el: HTMLElement, p: number) => {
+    if (soft) el.style.opacity = p >= 1 ? '' : String(p * p * (3 - 2 * p));
+    else setDotMask(el, Math.round(p * 16));
+  };
+  blocks.forEach((el) => show(el, 0));
+  const t0 = performance.now();
+  let raf = 0;
+  const tick = (now: number) => {
+    let done = true;
+    blocks.forEach((el, i) => {
+      const p = Math.min(1, Math.max(0, (now - t0 - 40 - i * 80) / (el.classList.contains('read-title') ? 420 : 320)));
+      if (p < 1) done = false;
+      show(el, p);
+    });
+    if (!done) raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+  return () => {
+    cancelAnimationFrame(raf);
+    blocks.forEach((el) => show(el, 1));
+  };
 };
 
 /* ── the darkroom, behind the bench camera's lens ── */
@@ -475,12 +481,36 @@ const Print: React.FC<{
   );
 };
 
-const LOOKED_KEY = 'jc-darkroom-looked';
-const LIGHTROOM_KEY = 'jc-lightroom';
+/* which prints have been looked at, and whether the lights came on: kept while the page is open, so leaving the
+   darkroom and coming back finds it as it was, but a reload starts over in the dark with every print undeveloped */
+const looked = new Set<string>();
+let lightsOn = false;
+
+/* scroll back up to the top over a time that grows a little with the distance: a slow pull away, a rush through the
+   middle and a slow settle at the top (a cubic ease in and out, not a gentle one, so the speeding up and slowing
+   down are what you notice) */
+const glideToTop = (el: HTMLElement) => {
+  const from = el.scrollTop;
+  const ms = Math.min(1400, 450 + from * 0.35);
+  const t0 = performance.now();
+  let raf = 0;
+  const finished = new Promise<void>((resolve) => {
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - t0) / ms);
+      const eased = p < 0.5 ? 4 * p ** 3 : 1 - (2 - 2 * p) ** 3 / 2;
+      el.scrollTop = from * (1 - eased);
+      if (p < 1) raf = requestAnimationFrame(tick);
+      else resolve();
+    };
+    raf = requestAnimationFrame(tick);
+  });
+  return { finished, stop: () => cancelAnimationFrame(raf) };
+};
 
 /* one long line of prints; the wheel (or a sideways swipe) glides along it, and each print develops as it comes into view */
-const Darkroom: React.FC<{ developing: boolean; dot: number; narrow: boolean; onLeave: () => void }> = ({
+const Darkroom: React.FC<{ developing: boolean; colour: boolean; dot: number; narrow: boolean; onLeave: () => void }> = ({
   developing,
+  colour,
   dot,
   narrow,
   onLeave,
@@ -490,39 +520,33 @@ const Darkroom: React.FC<{ developing: boolean; dot: number; narrow: boolean; on
   const lampRef = useRef<HTMLDivElement>(null);
   const [seen, setSeen] = useState<Set<number>>(() => new Set());
 
-  /* which photos have been looked at (kept, so they stay revealed), and whether the lights have come on */
-  const [revealed, setRevealed] = useState<Set<string>>(() => {
-    try {
-      return new Set<string>(JSON.parse(window.localStorage.getItem(LOOKED_KEY) || '[]'));
-    } catch {
-      return new Set<string>();
-    }
-  });
-  const [lights, setLights] = useState<'dark' | 'switching' | 'half' | 'light'>(() => {
-    try {
-      return window.localStorage.getItem(LIGHTROOM_KEY) ? 'light' : 'dark';
-    } catch {
-      return 'dark';
-    }
-  });
+  /* which photos have been looked at (so they stay revealed), and whether the lights have come on */
+  const [revealed, setRevealed] = useState<Set<string>>(() => new Set(looked));
+  const [lights, setLights] = useState<'dark' | 'switching' | 'half' | 'light'>(() => (lightsOn ? 'light' : 'dark'));
   const reveal = useCallback(
     (file: string) =>
       setRevealed((had) => {
-        if (had.has(file)) return had;
-        const next = new Set(had).add(file);
-        try {
-          window.localStorage.setItem(LOOKED_KEY, JSON.stringify(Array.from(next)));
-        } catch {
-          /* private mode: they stay revealed for this visit */
-        }
-        return next;
+        looked.add(file);
+        return had.has(file) ? had : new Set(had).add(file);
       }),
     [],
   );
 
+  /* on a phone, the trip back up to the room's name before the lights come on */
+  const [gliding, setGliding] = useState(false);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const stopGlide = useRef(() => {});
+  useEffect(() => () => stopGlide.current(), []);
+
+  /* the first half of the room's name, once the lights are on: "dark", then "light" */
+  const [name, setName] = useState<'dark' | 'turning' | 'light'>(() => (lightsOn ? 'light' : 'dark'));
+
   /* the easter egg: every print looked at, and someone turns the lights on. A light floods in behind the line through
      the dots; halfway, the words and frames turn over to dark on light; then the whole room is lit, the photographs
-     come up in their own colours one after another, and the darkroom is a lightroom */
+     come up in their own colours one after another, and the darkroom is a lightroom: once the room is lit, just the
+     word "dark" turns to "light", through the dots the same way.
+     On a phone the prints are a column, and the last one is usually found a long way below the name, so first the
+     room glides back up to the top by itself (the visitor can't hold it back), and the lights come on there */
   const switchedOn = useRef(lights !== 'dark');
   useEffect(() => {
     if (switchedOn.current || !developing || !GALLERY.every((p) => revealed.has(p.file))) return;
@@ -530,19 +554,27 @@ const Darkroom: React.FC<{ developing: boolean; dot: number; narrow: boolean; on
     const wait = (ms: number) => new Promise((r) => window.setTimeout(r, STILL ? 0 : ms));
     (async () => {
       await wait(700); // a beat to take in the last one
+      const room = roomRef.current;
+      const title = titleRef.current;
+      if (!STILL && room && title && title.getBoundingClientRect().top < 0) {
+        setGliding(true);
+        const glide = glideToTop(room);
+        stopGlide.current = glide.stop;
+        await glide.finished;
+        setGliding(false);
+        await wait(180);
+      }
       const lamp = lampRef.current;
       if (lamp) setDotMask(lamp, 0);
       setLights('switching');
-      try {
-        window.localStorage.setItem(LIGHTROOM_KEY, '1');
-      } catch {
-        /* it just won't be remembered */
-      }
+      lightsOn = true;
       const flood = lamp ? dissolve([lamp], true, STILL ? 1 : 820) : Promise.resolve();
       await wait(410);
       setLights('half');
       await flood;
       setLights('light');
+      await wait(200);
+      setName(STILL ? 'light' : 'turning');
     })();
   }, [revealed, developing]);
 
@@ -584,30 +616,89 @@ const Darkroom: React.FC<{ developing: boolean; dot: number; narrow: boolean; on
     return () => io.disconnect();
   }, [developing]);
 
-  const lit = lights === 'half' || lights === 'light';
+  /* the marking and the title come up the way a section's do once the room is lit by the enlarger */
+  const headRef = useRef<HTMLElement>(null);
+  const colourNow = useRef(colour);
+  colourNow.current = colour;
+  useLayoutEffect(() => {
+    const head = headRef.current;
+    if (!developing || STILL || !head) return undefined;
+    return riseIn(Array.from(head.children) as HTMLElement[], colourNow.current);
+  }, [developing]);
+
+  /* "dark" goes out through the dots and "light" comes in through exactly the dots it leaves, at the pace the light
+     came into the room (in colour, a crossfade). "room." stays put but for the few pixels the two words differ by,
+     taken up as it goes */
+  const nameRef = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const box = nameRef.current;
+    if (name !== 'turning' || !box) return undefined;
+    const [was, now] = Array.from(box.children) as HTMLElement[];
+    const soft = colourNow.current;
+    const from = was.offsetWidth;
+    const to = now.offsetWidth;
+    const show = (p: number) => {
+      if (soft) {
+        was.style.opacity = String(1 - p);
+        now.style.opacity = String(p);
+      } else {
+        const level = Math.round(p * 16);
+        setDotMask(now, level);
+        setDotMask(was, level, true);
+      }
+      box.style.width = `${from + (to - from) * p}px`;
+    };
+    show(0);
+    const t0 = performance.now();
+    let raf = 0;
+    const tick = (t: number) => {
+      const p = Math.min(1, (t - t0) / 820);
+      show(p);
+      if (p < 1) raf = requestAnimationFrame(tick);
+      else setName('light');
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      was.style.opacity = '';
+      now.style.opacity = '';
+      setDotMask(was, 0, true);
+      setDotMask(now, 16);
+      box.style.width = '';
+    };
+  }, [name]);
 
   return (
     <section
       ref={roomRef}
       className={`darkroom${developing ? ' is-shown' : ''}${lights === 'switching' || lights === 'half' ? ' is-switching' : ''}${
         lights === 'half' ? ' is-half' : ''
-      }${lights === 'light' ? ' is-light' : ''}`}
+      }${lights === 'light' ? ' is-light' : ''}${gliding ? ' is-glide' : ''}`}
       aria-labelledby="darkroom-title"
       onClick={(e) => {
-        if (!(e.target as Element).closest('.print, .darkroom-close')) onLeave();
+        if (!gliding && !(e.target as Element).closest('.print, .darkroom-close')) onLeave();
       }}
     >
       <div className="lamp" ref={lampRef} aria-hidden="true" />
-      <button type="button" className="darkroom-close" onClick={onLeave} aria-label="Back to the bench">
+      <button
+        type="button"
+        className="darkroom-close"
+        onClick={() => {
+          if (!gliding) onLeave();
+        }}
+        aria-label="Back to the bench"
+      >
         ×
       </button>
-      <header>
+      <header ref={headRef}>
         <p className="read-fig">the camera</p>
-        <DitherTitle
-          key={lit ? 'light' : 'dark'}
-          text={lit ? 'lightroom.' : 'darkroom.'}
-          id="darkroom-title"
-        />
+        <h2 id="darkroom-title" className="read-title" ref={titleRef}>
+          <span className={`room-name is-${name}`} ref={nameRef}>
+            <span className="room-was">dark</span>
+            <span className="room-now">light</span>
+          </span>
+          room.
+        </h2>
       </header>
       <div className="prints-window" ref={lineRef}>
         <ul className="prints">
@@ -658,11 +749,10 @@ const DitherPiano: React.FC = () => {
   const calloutsIn = useRef<number | null>(null);
   const calloutInk = useRef<Record<string, number>>({});
 
-  /* a title develops through Redaction's pixel cuts (onebit.css); fetch them now, as nothing else on the page uses
-     them, so the first title opened doesn't flash past in the fallback serif. Plain Redaction too, upright and
-     italic, which everything switches to in colour */
+  /* plain Redaction, upright and italic, is only used once everything switches to colour; fetch it now so the
+     meadow's words don't flash past in the fallback serif */
   useEffect(() => {
-    ['48px "Redaction 100"', '48px "Redaction 50"', '48px "Redaction"', 'italic 48px "Redaction"'].forEach((font) => {
+    ['48px "Redaction"', 'italic 48px "Redaction"'].forEach((font) => {
       document.fonts?.load(font).catch(() => undefined);
     });
   }, []);
@@ -722,6 +812,32 @@ const DitherPiano: React.FC = () => {
   /* the dandelion, out of shot until the camera backs off: hovering it, and whether it's been blown (the page in
      colour, out in the meadow) */
   const [dandelionHover, setDandelionHover] = useState(false);
+  /* the carved pig: picked up close (no label, it's there to be found). While it's up, a drag turns it and a click
+     anywhere else puts it back */
+  const [pig, setPig] = useState(false);
+  const pigRef = useRef(pig);
+  pigRef.current = pig;
+  const [pigHover, setPigHover] = useState(false);
+  const pigBusy = useRef(false);
+  const openPig = useCallback(() => {
+    const scene = sceneRef.current;
+    if (!scene || pigRef.current || pigBusy.current) return;
+    pigBusy.current = true;
+    setPig(true);
+    setPigHover(false);
+    scene.openPig(() => {
+      pigBusy.current = false;
+    });
+  }, []);
+  const closePig = useCallback(() => {
+    const scene = sceneRef.current;
+    if (!scene || !pigRef.current || pigBusy.current) return;
+    pigBusy.current = true;
+    scene.closePig(() => {
+      pigBusy.current = false;
+      setPig(false);
+    });
+  }, []);
   const [colour, setColour] = useState(false);
   const [turning, setTurning] = useState(false);
   const roomRef = useRef(room);
@@ -746,6 +862,7 @@ const DitherPiano: React.FC = () => {
   const leftPageRef = useRef<HTMLDivElement>(null);
   const rightPageRef = useRef<HTMLDivElement>(null);
   const leafPageRef = useRef<HTMLDivElement>(null);
+  const indexRef = useRef<HTMLElement>(null); // on a phone, the row of entries above the page
   /* a page turn in progress: where it started and will end, how many of its flicks have landed, which face
      of the sheet in the air is showing; and whether the pages are still dissolving in after opening */
   const [turn, setTurn] = useState<{ from: number; to: number; dir: 1 | -1; n: number } | null>(null);
@@ -967,6 +1084,9 @@ const DitherPiano: React.FC = () => {
         const size = pageSizeRef.current!;
         if (leftPageRef.current) leftPageRef.current.style.transform = quadTransform(size.w, size.h, info.book.left);
         if (rightPageRef.current) rightPageRef.current.style.transform = quadTransform(size.w, size.h, info.book.right);
+        if (indexRef.current) {
+          indexRef.current.style.transform = `${quadTransform(size.w, size.h, info.book.right)} translateY(-${INDEX_ROOM}px)`;
+        }
         /* the sheet being turned: real page text riding the 3D page's corners, front face then back */
         const lf = info.leaf;
         const leafEl = leafPageRef.current;
@@ -1288,14 +1408,14 @@ const DitherPiano: React.FC = () => {
   const closeBook = useCallback(() => {
     if (bookStateRef.current !== 'open') return;
     setBookState('closing');
-    const els = [leftPageRef.current, rightPageRef.current].filter(Boolean) as HTMLElement[];
+    const els = [leftPageRef.current, rightPageRef.current, indexRef.current].filter(Boolean) as HTMLElement[];
     dissolve(els, false, STILL ? 1 : 300).then(() => sceneRef.current?.closeBook(() => setBookState('closed')));
   }, []);
 
   /* opening: once the cover lands, the pages come up out of the dots, the same grain as the book beneath them */
   useLayoutEffect(() => {
     if (!revealing || !layout || !pageSize) return undefined;
-    const els = [leftPageRef.current, rightPageRef.current].filter(Boolean) as HTMLElement[];
+    const els = [leftPageRef.current, rightPageRef.current, indexRef.current].filter(Boolean) as HTMLElement[];
     els.forEach((el) => setDotMask(el, 0));
     let gone = false;
     dissolve(els, true, STILL ? 1 : 380).then(() => {
@@ -1375,9 +1495,6 @@ const DitherPiano: React.FC = () => {
     });
   }, [active]);
 
-  /* a section's words come up through the dither dots, sparse to solid, the way the labels' words do: the marking,
-     the title, then each paragraph or row a beat after the one above. In colour they fade in instead. Set before the
-     first paint so nothing shows solid for a frame */
   /* once the arrival has settled (the intro done and the labels drawn), the meadow starts building in idle moments,
      so it's ready long before anyone finds the dandelion */
   useEffect(() => {
@@ -1385,6 +1502,7 @@ const DitherPiano: React.FC = () => {
     const t = window.setTimeout(() => sceneRef.current?.prepareColour(), 1200);
     return () => window.clearTimeout(t);
   }, [intro]);
+  /* a section's words come up through the dither dots (riseIn): the marking, the title, then each paragraph or row */
   const colourNow = useRef(colour);
   colourNow.current = colour;
   useLayoutEffect(() => {
@@ -1403,28 +1521,7 @@ const DitherPiano: React.FC = () => {
     const box = inner.closest('.reading')?.getBoundingClientRect();
     const bottom = Math.min(window.innerHeight, box ? box.bottom : window.innerHeight);
     const blocks = all.filter((el) => el.getBoundingClientRect().top < bottom);
-    const soft = colourNow.current;
-    const show = (el: HTMLElement, p: number) => {
-      if (soft) el.style.opacity = p >= 1 ? '' : String(p * p * (3 - 2 * p));
-      else setDotMask(el, Math.round(p * 16));
-    };
-    blocks.forEach((el) => show(el, 0));
-    const t0 = performance.now();
-    let raf = 0;
-    const tick = (now: number) => {
-      let done = true;
-      blocks.forEach((el, i) => {
-        const p = Math.min(1, Math.max(0, (now - t0 - 40 - i * 80) / (i === 1 ? 420 : 320)));
-        if (p < 1) done = false;
-        show(el, p);
-      });
-      if (!done) raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => {
-      cancelAnimationFrame(raf);
-      blocks.forEach((el) => show(el, 1));
-    };
+    return riseIn(blocks, colourNow.current);
   }, [phase, active]);
 
   /* on a phone the open section's text is as tall as it needs to be, so the scene is told where it begins and
@@ -1474,6 +1571,15 @@ const DitherPiano: React.FC = () => {
       dissolve([el], into, STILL ? 1 : 300);
     }
   }, []);
+  /* on a phone the open notebook fills the screen, so the list goes back into the dots while it's open, and only
+     comes back once the book is shut and the camera is back on the bench, not over the pages on their way out */
+  const listAway = useRef(false);
+  useEffect(() => {
+    const away = narrow && active === 'off' && bookState !== 'closed';
+    if (away === listAway.current) return;
+    listAway.current = away;
+    fadeList(!away);
+  }, [narrow, active, bookState, fadeList]);
   const openThought = useCallback(
     (index: number) => {
       const scene = sceneRef.current;
@@ -1566,6 +1672,14 @@ const DitherPiano: React.FC = () => {
         if (e.key === 'Escape') closeThought();
         return;
       }
+      if (pigRef.current) {
+        if (e.key === 'Escape') closePig();
+        else if (e.key === 'ArrowLeft') sceneRef.current?.spinPig(-0.25);
+        else if (e.key === 'ArrowRight') sceneRef.current?.spinPig(0.25);
+        else return;
+        e.preventDefault();
+        return;
+      }
       if (e.key === 'Escape') {
         if (roomRef.current === 'open') requestLeaveRoom();
         else if (bookStateRef.current === 'open') closeBook();
@@ -1593,7 +1707,7 @@ const DitherPiano: React.FC = () => {
       window.removeEventListener('popstate', onPop);
       window.removeEventListener('keydown', onKey);
     };
-  }, [open, close, openRoom, leaveRoom, requestLeaveRoom, closeBook, turnTo, openThought, closeThought]);
+  }, [open, close, openRoom, leaveRoom, requestLeaveRoom, closeBook, turnTo, openThought, closeThought, closePig]);
 
   /* wheel and trackpad-pinch zoom; needs a non-passive listener so the browser doesn't zoom the page */
   useEffect(() => {
@@ -1680,12 +1794,15 @@ const DitherPiano: React.FC = () => {
         hoverPart(null);
       }
       if (drag.current.moved) {
-        scene.orbitBy(-(e.clientX - prev.x) * 0.00208, -(e.clientY - prev.y) * 0.0016);
+        if (pig) scene.spinPig((e.clientX - prev.x) * 0.012);
+        else scene.orbitBy(-(e.clientX - prev.x) * 0.00208, -(e.clientY - prev.y) * 0.0016);
         return;
       }
     }
-    const { part, midi, dandelion } = scene.pick(e.clientX, e.clientY);
+    if (pig) return;
+    const { part, midi, dandelion, pig: onPig } = scene.pick(e.clientX, e.clientY);
     if (dandelion !== dandelionHover) setDandelionHover(dandelion);
+    if (onPig !== pigHover) setPigHover(onPig);
     if (part !== hover) hoverPart(part);
     hoverKeys(midi);
   };
@@ -1713,7 +1830,15 @@ const DitherPiano: React.FC = () => {
       return;
     }
     if (phase !== 'home') return;
-    const { part, dandelion } = sceneRef.current!.pick(e.clientX, e.clientY);
+    if (pig) {
+      closePig();
+      return;
+    }
+    const { part, dandelion, pig: onPig } = sceneRef.current!.pick(e.clientX, e.clientY);
+    if (onPig) {
+      openPig();
+      return;
+    }
     if (dandelion) {
       sceneRef.current!.blowDandelion((on) => {
         setTurning(true);
@@ -1724,6 +1849,18 @@ const DitherPiano: React.FC = () => {
     }
     if (part) open(part);
   };
+
+  // TEMP-SKY: a way into the colour room from the console while tuning the sky; remove after
+  useEffect(() => {
+    if (process.env.NODE_ENV !== 'development') return;
+    (window as unknown as { __scene: () => unknown }).__scene = () => sceneRef.current;
+    (window as unknown as { __blow: () => void }).__blow = () =>
+      sceneRef.current?.blowDandelion((on) => {
+        setTurning(true);
+        setColour(on);
+        window.setTimeout(() => setTurning(false), 1200);
+      });
+  }, []);
 
   const shown = phase === 'open';
   const benchOn = active === 'off' && phase === 'open' && room === 'closed' && bookState === 'closed';
@@ -1765,12 +1902,24 @@ const DitherPiano: React.FC = () => {
     <div
       className={`onebit phase-${phase}${narrow ? ' is-narrow' : ''}${hover ? ' has-hover' : ''}${
         intro === 'playing' ? ' is-intro' : intro === 'lit' ? ' is-lit' : ''
-      }${concert ? ' is-concert' : ''}${colour ? ' is-colour' : ''}${turning ? ' is-turning' : ''}${sheet ? ' has-sheet' : ''}`}
+      }${concert ? ' is-concert' : ''}${colour ? ' is-colour' : ''}${turning ? ' is-turning' : ''}${sheet ? ' has-sheet' : ''}${pig ? ' is-pig' : ''}${
+        narrow && bookState !== 'closed' ? ' has-book' : ''
+      }`}
     >
       <canvas
         ref={canvasRef}
         className="screen"
-        style={{ cursor: dragging ? 'grabbing' : hover || camHover || bookHover || (dandelionHover && phase === 'home') ? 'pointer' : phase === 'home' ? 'grab' : 'default' }}
+        style={{
+          cursor: dragging
+            ? 'grabbing'
+            : pig
+              ? 'grab'
+              : hover || camHover || bookHover || ((dandelionHover || pigHover) && phase === 'home')
+                ? 'pointer'
+                : phase === 'home'
+                  ? 'grab'
+                  : 'default',
+        }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endPointer}
@@ -1853,6 +2002,12 @@ const DitherPiano: React.FC = () => {
         </button>
       </div>
 
+      {narrow && active === 'off' && (bookState === 'open' || bookState === 'turning') && (
+        <button type="button" className="book-close" onClick={closeBook} aria-label="Close the notebook">
+          ×
+        </button>
+      )}
+
       {active === 'off' && bookState !== 'closed' && pageSize && layout && (
         <div className="notebook">
           {!narrow && (
@@ -1866,6 +2021,7 @@ const DitherPiano: React.FC = () => {
               back={view > 0}
               next={false}
               dot={3}
+              colour={colour}
               onTurn={(d) => turnTo(view + d)}
             />
           )}
@@ -1879,8 +2035,12 @@ const DitherPiano: React.FC = () => {
             back={narrow && view > 0}
             next={view < viewCount - 1}
             dot={narrow ? 2 : 3}
+            colour={colour}
             onTurn={(d) => turnTo(view + d)}
           />
+          {narrow && (
+            <NotebookIndex ref={indexRef} width={pageSize.w} shown={pagesShown} current={currentEntry} onPick={goTo} />
+          )}
           <NotebookPageView
             ref={leafPageRef}
             side="leaf"
@@ -1891,12 +2051,13 @@ const DitherPiano: React.FC = () => {
             back={false}
             next={false}
             dot={narrow ? 2 : 3}
+            colour={colour}
             onTurn={() => undefined}
           />
         </div>
       )}
 
-      {(room === 'open' || room === 'leaving') && <Darkroom developing={developing} dot={narrow ? 2 : 3} narrow={narrow} onLeave={requestLeaveRoom} />}
+      {(room === 'open' || room === 'leaving') && <Darkroom developing={developing} colour={colour} dot={narrow ? 2 : 3} narrow={narrow} onLeave={requestLeaveRoom} />}
 
       {room !== 'closed' && (
         <div className={`iris is-${room}`} aria-hidden="true">
@@ -2041,7 +2202,9 @@ const DitherPiano: React.FC = () => {
             <p className="read-fig">
               {section.part}
             </p>
-            <DitherTitle text={PAGES[active].title} id="read-title" />
+            <h2 id="read-title" className="read-title">
+              {PAGES[active].title}
+            </h2>
             <div className="read-body" ref={bodyRef}>
               {PAGES[active].body}
             </div>

@@ -187,7 +187,8 @@ export function* buildColourWorld(o: ColourRefs): Generator<void, ColourWorld, v
     envMap: glossEnv,
     envMapIntensity: 0.85,
   });
-  const ivory = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.34, clearcoat: 0.5, clearcoatRoughness: 0.18 });
+  /* the keys take the same warm off-white as the 1-bit page (#ece8de); the notebook's paper is beige */
+  const ivory = new THREE.MeshPhysicalMaterial({ color: 0xece8de, roughness: 0.34, clearcoat: 0.5, clearcoatRoughness: 0.18 });
   const ebony = new THREE.MeshPhysicalMaterial({ color: 0x0b0b0b, roughness: 0.32, clearcoat: 0.6, clearcoatRoughness: 0.2, envMap: glossEnv });
   const gold = new THREE.MeshStandardMaterial({ color: 0xb48f4c, metalness: 0.85, roughness: 0.36 });
   const brass = new THREE.MeshStandardMaterial({ color: 0xd8b26a, metalness: 1, roughness: 0.2 });
@@ -198,7 +199,7 @@ export function* buildColourWorld(o: ColourRefs): Generator<void, ColourWorld, v
   yield;
   const walnut = new THREE.MeshStandardMaterial({ map: woodTexture(22, 38, 26, 120, 6), roughness: 0.42 });
   yield;
-  const paper = new THREE.MeshStandardMaterial({ color: 0xf2ede1, roughness: 0.92 });
+  const paper = new THREE.MeshStandardMaterial({ color: 0xe9dbbf, roughness: 0.92 });
   /* near-black cloth, so the red EPFL on the cover stands out the way it does on the real thing */
   const bookCloth = new THREE.MeshStandardMaterial({ color: 0x1e1e21, roughness: 0.9, bumpMap: cloth, bumpScale: 0.5 });
   const leatherMat = new THREE.MeshPhysicalMaterial({
