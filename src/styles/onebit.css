@@ -1033,6 +1033,11 @@ body {
 
 /* worn ink on the type (filter lives in public/index.html) */
 .tags, .reading, .deck { filter: url(#ink); }
+/* a phone works that filter out on its CPU, over the whole panel, every time anything in it changes: a label
+   moving, a line of text appearing. It costs a tenth of a second a frame there, so touch screens go without */
+@media (pointer: coarse) {
+  .tags, .reading, .deck { filter: none; }
+}
 
 /* ── the meadow: blowing the dandelion turns the whole page over to a plain, full-colour site. The two colours are
    registered so they can fade between rather than snap ── */

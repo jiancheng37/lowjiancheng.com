@@ -516,7 +516,10 @@ export const createPianoScene = (
   spot.position.set(1.3, 4.7, 2.1);
   spot.target.position.set(0, 0.5, -0.45);
   spot.castShadow = true;
-  spot.shadow.mapSize.set(2048, 2048);
+  /* a phone has the fill rate for a quarter of the shadow map, redrawn every other frame (see frame()) */
+  const lightShadows = window.matchMedia('(pointer: coarse)').matches;
+  spot.shadow.mapSize.setScalar(lightShadows ? 1024 : 2048);
+  if (lightShadows) renderer.shadowMap.autoUpdate = false;
   spot.shadow.bias = -0.0004;
   spot.shadow.normalBias = 0.02;
   scene.add(spot, spot.target);
@@ -1502,6 +1505,11 @@ export const createPianoScene = (
   const focusNow = { x: 0.5, y: 0.5, r: 0.46, s: 0.3 };
   const behind = { about: false, name: false, work: false, thoughts: false, off: false, socials: false } as Record<PartId, boolean>;
   const sight = new THREE.Raycaster();
+  /* what can hide a label: the piano's solid parts only (its outlines are many thousands of segments, and far
+     too slow to test against on a phone). Gathered on first use, once everything's built */
+  let occluders: THREE.Object3D[] | null = null;
+  const sightFrom = new THREE.Matrix4(); // where the camera was at the last check
+  let sweep = -1; // which label is being looked at next, while a look round is under way
   let frameNo = 0;
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -2119,6 +2127,7 @@ export const createPianoScene = (
     const lineDots = (pageDots * 0.0028) / 0.27;
     INK_LINE.color.lerpColors(INK_FAR, INK_NEAR, Math.min(1, Math.max(0, (lineDots - 0.45) / 1.1)));
 
+    if (lightShadows) renderer.shadowMap.needsUpdate = frameNo % 2 === 0;
     if (!hidden) {
       auraMat.uniforms.uGain.value = 2.2;
       if (wave < 1) renderer.render(scene, camera);
@@ -2145,17 +2154,31 @@ export const createPianoScene = (
     PART_IDS.forEach((id) => {
       points[id] = project(ANCHORS[id]);
     });
-    /* every few frames, check which annotated parts the piano itself is hiding */
     frameNo += 1;
-    if (frameNo % 4 === 0 && resting === null) {
-      PART_IDS.forEach((id) => {
+    /* when the camera has moved since the last look, every label is looked at again, one a frame: a line of sight
+       through the whole piano is slow on a phone, and six at once dropped frames whenever the camera moved */
+    if (resting === null) {
+      if (sweep < 0 && !sightFrom.equals(camera.matrixWorld)) {
+        sightFrom.copy(camera.matrixWorld);
+        sweep = 0;
+      }
+      if (sweep >= 0) {
+        if (!occluders) {
+          const found: THREE.Object3D[] = [];
+          piano.traverse((o) => {
+            if ((o as THREE.Mesh).isMesh) found.push(o);
+          });
+          occluders = found;
+        }
+        const id = PART_IDS[sweep];
         const to = ANCHORS[id].clone().sub(camera.position);
         const dist = to.length();
         sight.set(camera.position, to.normalize());
         sight.far = dist;
-        const hit = sight.intersectObject(piano, true).find((h) => (h.object as THREE.Mesh).isMesh);
+        const hit = sight.intersectObjects(occluders, false)[0];
         behind[id] = !!hit && hit.distance < dist - 0.06 && hit.object.userData.part !== id;
-      });
+        sweep = sweep + 1 < PART_IDS.length ? sweep + 1 : -1;
+      }
     }
     const moved = clamp(
       (Math.abs(wrap(orbit.az - orbitDefault.az)) + Math.abs(orbit.pol - orbitDefault.pol)) / 0.6 +

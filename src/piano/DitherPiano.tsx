@@ -801,6 +801,20 @@ const DitherPiano: React.FC = () => {
   /* scene lifecycle */
   useEffect(() => {
     const canvas = canvasRef.current!;
+    /* the labels' sizes, measured once and kept until they change. Reading offsetWidth every frame, after the
+       frame's moves, makes the browser lay the whole page out again on the spot, which a phone can't afford */
+    const sizes = new WeakMap<Element, { w: number; h: number }>();
+    const resized = new ResizeObserver((entries) => entries.forEach((e) => sizes.delete(e.target)));
+    const sizeOf = (el: HTMLElement | null | undefined) => {
+      if (!el) return { w: 0, h: 0 };
+      let got = sizes.get(el);
+      if (!got) {
+        got = { w: el.offsetWidth, h: el.offsetHeight };
+        sizes.set(el, got);
+        resized.observe(el);
+      }
+      return got;
+    };
     const scene = createPianoScene(canvas, (pts: Record<PartId, ScreenPoint>, info: FrameInfo) => {
       points.current = pts;
       const n = narrowRef.current;
@@ -818,8 +832,7 @@ const DitherPiano: React.FC = () => {
         const dx = (n ? nx : wx) * (1 - t) + (rx / rl) * reach * t;
         const dy = (n ? ny : wy) * (1 - t) + (ry / rl) * reach * 0.6 * t;
         const label = labelRefs.current[id];
-        const lw = label?.offsetWidth ?? 0;
-        const lh = label?.offsetHeight ?? 0;
+        const { w: lw, h: lh } = sizeOf(label);
         const rawX = p.x + dx;
         const lx = dx < 0 ? Math.max(lw + 12, rawX) : Math.min(window.innerWidth - lw - 12, rawX);
         const ly = Math.min(window.innerHeight - 70, Math.max(30, p.y + dy));
@@ -918,8 +931,7 @@ const DitherPiano: React.FC = () => {
       const camTag = camTagRef.current;
       let camBox: Box | null = null;
       if (camTag) {
-        const tw = camTag.offsetWidth;
-        const th = camTag.offsetHeight;
+        const { w: tw, h: th } = sizeOf(camTag);
         const tx = snap(Math.min(window.innerWidth - tw - 12, Math.max(12, c.x + (n ? -tw / 2 : -tw - 36))));
         const ty = snap(Math.max(16, c.y - th - (n ? 44 : 78)));
         camTag.style.transform = `translate(${tx}px, ${ty}px)`;
@@ -931,8 +943,7 @@ const DitherPiano: React.FC = () => {
       const b = info.notebook;
       const bookTag = bookTagRef.current;
       if (bookTag) {
-        const tw = bookTag.offsetWidth;
-        const th = bookTag.offsetHeight;
+        const { w: tw, h: th } = sizeOf(bookTag);
         const tx = snap(Math.min(window.innerWidth - tw - 12, Math.max(12, b.x + (n ? -tw / 2 : -tw - 30))));
         let ty = snap(Math.max(16, b.y - th - (n ? 40 : 66)));
         const cb = camBox as Box | null;
@@ -1036,6 +1047,7 @@ const DitherPiano: React.FC = () => {
     }
     return () => {
       window.removeEventListener('resize', onResize);
+      resized.disconnect();
       scene.dispose();
     };
   }, []);
