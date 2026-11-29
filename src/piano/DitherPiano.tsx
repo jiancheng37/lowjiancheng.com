@@ -1402,9 +1402,16 @@ const DitherPiano: React.FC = () => {
     dissolve(els, false, STILL ? 1 : 300).then(() => sceneRef.current?.closeBook(() => setBookState('closed')));
   }, []);
 
+  /* Choose the requested spread before revealing any pages, once opening has established the page size. */
+  useLayoutEffect(() => {
+    if (bookState !== 'open' || !layout || pendingEntry === null) return;
+    setView(Math.floor(layout.starts[pendingEntry] / perView));
+    setPendingEntry(null);
+  }, [bookState, layout, perView, pendingEntry]);
+
   /* opening: once the cover lands, the pages come up out of the dots, the same grain as the book beneath them */
   useLayoutEffect(() => {
-    if (!revealing || !layout || !pageSize) return undefined;
+    if (!revealing || !layout || !pageSize || pendingEntry !== null) return undefined;
     const els = [leftPageRef.current, rightPageRef.current, indexRef.current].filter(Boolean) as HTMLElement[];
     els.forEach((el) => setDotMask(el, 0));
     let gone = false;
@@ -1414,14 +1421,7 @@ const DitherPiano: React.FC = () => {
     return () => {
       gone = true;
     };
-  }, [revealing, layout, pageSize]);
-
-  /* then, if an entry further in was asked for, flip through to it */
-  useEffect(() => {
-    if (bookState !== 'open' || revealing || !layout || pendingEntry === null) return;
-    setPendingEntry(null);
-    turnTo(Math.floor(layout.starts[pendingEntry] / perView));
-  }, [bookState, revealing, layout, perView, pendingEntry, turnTo]);
+  }, [revealing, layout, pageSize, pendingEntry]);
 
   const currentEntry = layout && bookState !== 'closed' ? layout.pages[view * perView]?.entry ?? null : null;
   const bookCtx = useMemo(
@@ -1840,7 +1840,7 @@ const DitherPiano: React.FC = () => {
   const shown = phase === 'open';
   const benchOn = active === 'off' && phase === 'open' && room === 'closed' && bookState === 'closed';
   const camOn = benchOn;
-  const pagesShown = (bookState === 'open' || bookState === 'turning' || bookState === 'closing') && !!layout;
+  const pagesShown = (bookState === 'open' || bookState === 'turning' || bookState === 'closing') && !!layout && pendingEntry === null;
 
   /* what each page shows. Mid-turn: the page underneath is already the destination, and the sheet in the air
      carries the page being left on its front and the page arriving on its back */
