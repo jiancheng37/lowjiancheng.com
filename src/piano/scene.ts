@@ -1733,12 +1733,14 @@ export const createPianoScene = (
     p === 'name' ? nameView() : { pos: CLOSE[p].pos.clone(), target: CLOSE[p].target.clone(), off: 1 };
   let resting: PartId | null = null;
   const cur: View = homeView();
-  /* concert mode: low and close, front-right of the keyboard, swaying slowly side to side around the lid */
+  /* concert mode: low and close, circling slowly round the piano */
   let concert: { t0: number } | null = null;
   const concertView = (now: number): View => {
-    const sway = reduceMotion ? 0 : Math.sin(((now - (concert?.t0 ?? now)) / 26000) * Math.PI * 2);
-    const az = 0.72 + 0.26 * sway;
-    const pol = 1.26 - 0.05 * sway;
+    /* it lands front-right of the keys and from there goes all the way round the piano, steadily, once every 90s:
+       across the front to the bass side first, then behind and back up the treble side */
+    const turn = reduceMotion ? 0 : (((now - (concert?.t0 ?? now)) / 90000) % 1) * Math.PI * 2;
+    const az = 0.72 - turn;
+    const pol = 1.26;
     const dist = narrow ? 5.3 : 3.05;
     const target = V(-0.08, narrow ? 0.88 : 0.86, -0.3);
     return { pos: new THREE.Vector3().setFromSphericalCoords(dist, pol, az).add(target), target, off: 0 };
