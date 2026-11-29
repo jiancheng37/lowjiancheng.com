@@ -82,7 +82,7 @@ export const createNameDots = (canvas: HTMLCanvasElement, still: boolean, fine?:
     sg.fillStyle = '#fff';
     let size = 260;
     sg.font = FONT(size);
-    const w = sg.measureText('jian cheng').width;
+    const w = sg.measureText('jian').width;
     if (w > 900) {
       size = Math.floor((size * 900) / w);
       sg.font = FONT(size);
@@ -90,7 +90,7 @@ export const createNameDots = (canvas: HTMLCanvasElement, still: boolean, fine?:
     nameSize = size;
     sg.textAlign = 'center';
     sg.textBaseline = 'middle';
-    sg.fillText('jian cheng', W / 2, H / 2);
+    sg.fillText('jian', W / 2, H / 2);
     const px = sg.getImageData(0, 0, W, H).data;
     const dots: Dot[] = [];
     for (let y = NAME_DOT / 2; y < H; y += NAME_DOT) {
@@ -278,7 +278,7 @@ export const createNameDots = (canvas: HTMLCanvasElement, still: boolean, fine?:
         shg.font = FONT(nameSize * FINE);
         shg.textAlign = 'center';
         shg.textBaseline = 'middle';
-        shg.fillText('jian cheng', FW / 2, FH / 2);
+        shg.fillText('jian', FW / 2, FH / 2);
       } else {
         shg.strokeStyle = '#fff';
         pen(shg, FINE);
