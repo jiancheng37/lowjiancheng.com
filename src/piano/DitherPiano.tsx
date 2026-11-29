@@ -22,7 +22,7 @@ type Section = { id: PartId; label: string; file: string; part: string };
 const SECTIONS: Section[] = [
   { id: 'about', label: 'about me', file: 'keys.midi', part: 'the keys' },
   { id: 'name', label: 'the name', file: 'lid.sig', part: 'the lid' },
-  { id: 'work', label: 'work', file: 'strings.log', part: 'the strings' },
+  { id: 'work', label: "where i've been", file: 'strings.log', part: 'the strings' },
   { id: 'thoughts', label: 'thoughts', file: 'desk.txt', part: 'the music desk' },
   { id: 'off', label: 'off the keys', file: 'bench.jpg', part: 'the bench' },
   { id: 'socials', label: 'socials', file: 'metronome.bpm', part: 'the metronome' },
