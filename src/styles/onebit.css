@@ -949,6 +949,10 @@ body {
 }
 
 /* ── narrow screens ── */
+/* the labels a tenth smaller on a phone, padding too */
+.is-narrow .tag { padding: 6.3px 11.7px 7.2px; }
+.is-narrow .tag-fig { font-size: 9px; }
+.is-narrow .tag-label { font-size: 16.2px; }
 .is-narrow .deck { right: 12px; bottom: 12px; max-width: calc(100vw - 24px); }
 .is-narrow .setlist { max-width: calc(100vw - 24px); }
 /* on a phone the player stands on its own, with no notes */
