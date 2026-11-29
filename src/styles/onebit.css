@@ -949,9 +949,6 @@ body {
 }
 
 /* ── narrow screens ── */
-.is-narrow .tag-fig { display: none; }
-.is-narrow .tag-label { font-size: 15px; }
-.is-narrow .tag { padding: 5px 9px 6px; }
 .is-narrow .deck { right: 12px; bottom: 12px; max-width: calc(100vw - 24px); }
 .is-narrow .setlist { max-width: calc(100vw - 24px); }
 /* on a phone the player stands on its own, with no notes */
