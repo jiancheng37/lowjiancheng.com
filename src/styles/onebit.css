@@ -160,6 +160,29 @@ body {
 .play { display: inline-flex; align-items: center; gap: 7px; }
 .play-icon { flex: none; fill: currentColor; shape-rendering: crispEdges; }
 
+/* the name in the top corner of the overview, so a first visit knows whose piano it is. Gone while a part is open */
+.nameplate {
+  position: fixed;
+  top: 22px;
+  left: 26px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--paper);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 200ms ease, visibility 0s linear 200ms;
+}
+.nameplate.is-shown { opacity: 1; visibility: visible; transition: opacity 300ms ease; }
+.nameplate-name { font-family: var(--display); font-size: 30px; line-height: 1; white-space: nowrap; }
+.nameplate-han { margin-left: 2px; font-size: 0.8em; }
+.nameplate-role { font-family: var(--mono); font-size: 11px; opacity: 0.7; white-space: nowrap; }
+/* after the intro it's written in with the buttons in the corner */
+.is-lit .nameplate.is-shown { animation: box-draw 420ms cubic-bezier(0.2, 0.7, 0.3, 1) 600ms both; }
+.is-concert .nameplate { opacity: 0; }
+
 /* a margin note on the overview, pointing at the song button until it's first pressed */
 .play-note {
   position: fixed;
@@ -556,8 +579,6 @@ body {
 .iris.is-open .iris-move { animation: iris-wide 640ms steps(10) 140ms both; }
 .iris.is-leaving .iris-move { animation: iris-shut 420ms steps(8) both; }
 .iris.is-returning .iris-move { animation: iris-wide 560ms steps(9) 60ms both; }
-.flash { position: absolute; inset: 0; background: var(--paper); opacity: 0; }
-.iris.is-open .flash { animation: flash 280ms steps(3) 800ms; }
 
 @keyframes iris-shut {
   from { transform: scale(75) rotate(0deg); }
@@ -567,11 +588,6 @@ body {
 @keyframes iris-wide {
   from { transform: scale(0.01) rotate(70deg); }
   to { transform: scale(75) rotate(0deg); }
-}
-
-@keyframes flash {
-  from { opacity: 1; }
-  to { opacity: 0; }
 }
 
 /* the darkroom: prints pegged to a line */
@@ -991,6 +1007,9 @@ body {
 .is-narrow .setlist { max-width: calc(100vw - 24px); }
 /* on a phone the player stands on its own, with no notes */
 .is-narrow :is(.play-note, .request-note) { display: none; }
+.is-narrow .nameplate { top: 16px; left: 16px; gap: 5px; }
+.is-narrow .nameplate-name { font-size: 24px; }
+.is-narrow .nameplate-role { font-size: 10px; }
 .is-narrow .darkroom { padding: 60px 20px 80px; }
 .is-narrow .prints-window { margin: 24px 0 0; overflow: visible; }
 .is-narrow .prints { flex-direction: column; align-items: center; gap: 40px; width: auto; padding: 0; }
@@ -1054,11 +1073,11 @@ body {
 }
 
 /* worn ink on the type (filter lives in public/index.html) */
-.tags, .reading, .deck { filter: url(#ink); }
+.tags, .reading, .deck, .nameplate { filter: url(#ink); }
 /* a phone works that filter out on its CPU, over the whole panel, every time anything in it changes: a label
    moving, a line of text appearing. It costs a tenth of a second a frame there, so touch screens go without */
 @media (pointer: coarse) {
-  .tags, .reading, .deck { filter: none; }
+  .tags, .reading, .deck, .nameplate { filter: none; }
 }
 
 /* ── the meadow: blowing the dandelion turns the whole page over to a plain, full-colour site. The two colours are
@@ -1084,7 +1103,7 @@ body {
   --line: rgb(31 29 27 / 14%);
 }
 .onebit.is-colour::after { opacity: 0; }
-.is-colour :is(.tags, .reading, .deck) { filter: none; }
+.is-colour :is(.tags, .reading, .deck, .nameplate) { filter: none; }
 
 /* cards instead of 1-bit boxes: thin borders, rounded corners, a soft shadow, frosted over the room */
 .is-colour :is(.tag, .say-it) {

@@ -33,6 +33,7 @@ const LABEL_ORDER: Record<string, number> = Object.fromEntries(SECTIONS.map((s, 
 const LABEL_STAGGER = 120;
 const LABEL_DRAW = 900; // one label, start to finish (ms)
 const INTRO_PACE = 0.78; // after the intro the labels draw in quicker than that, over the end of the sand
+const RETURN_PACE = 0.4; // back home from a part, they draw in again, but quickly: all six in about 0.6s
 const along = (t: number, from: number, len: number) => Math.min(1, Math.max(0, (t - from) / len));
 /* how far along a label's drawing-in is, t ms after it starts (pace below 1 hurries it): dot, leader, box, words */
 type LabelDraw = { landed: boolean; reach: number; drawn: number; ink: number };
@@ -186,7 +187,7 @@ const Thoughts: React.FC = () => {
   const open = useContext(ThoughtsContext);
   return (
     <>
-      <p>stuff i think about while the water's running.</p>
+      <p>a glimpse into my mind.</p>
       <ul className="folds toc">
         {/* a placeholder for the next one: shown, but not written yet, so it can't be opened */}
         <li>
@@ -269,11 +270,11 @@ const PAGES: Record<PartId, { title: string; body: React.ReactNode }> = {
     body: (
       <>
         <p>
-          <VisitorHi />, i'm jian cheng — a final-year cs student at nus and an aspiring software engineer based in singapore.
+          <VisitorHi />, i'm jian cheng (建成) — a final-year cs student at nus and an aspiring software engineer based in singapore.
         </p>
-        <p>i write code same the way i like to play the piano: mostly improvising, heavily caffeinated, and praying i hit the right keys.</p>
-        <p>also, in no particular order: a horrible pickleball player, an f1 fanatic, and a (semi) retired police officer.</p>
-        <p>currently, i'm trying to figure how to do more with less using ai. (hence, this website!)</p>
+        <p>i write code the same way i like to play the piano: mostly improvising, heavily caffeinated, and praying i hit the right keys.</p>
+        <p>also, in no particular order: a horrible pickleball player, an f1 fanatic, and a part-time police officer.</p>
+        <p>currently, i'm trying to figure out how to do more with less using ai.</p>
       </>
     ),
   },
@@ -1300,7 +1301,7 @@ const DitherPiano: React.FC = () => {
     };
   }, []);
 
-  /* the darkroom: into the lens, the aperture shuts, opens on the prints, the shutter fires and they develop.
+  /* the darkroom: into the lens, the aperture shuts, opens on the prints and they develop.
      Leaving runs it backwards, out onto the bench */
   const openRoom = useCallback(() => {
     const scene = sceneRef.current;
@@ -1488,7 +1489,7 @@ const DitherPiano: React.FC = () => {
     sceneRef.current?.flyTo(null, () => {
       if (!STILL) {
         labelsIn.current = performance.now();
-        labelsPace.current = 1;
+        labelsPace.current = RETURN_PACE;
       }
       setPhase('home');
       setActive(null);
@@ -2061,9 +2062,19 @@ const DitherPiano: React.FC = () => {
               ))}
             </g>
           </svg>
-          <div className="flash" />
         </div>
       )}
+
+      {/* whose piano this is, in the corner of the overview (the hidden page above already says it for screen readers) */}
+      <div
+        className={`nameplate${phase === 'home' && intro !== 'playing' && !concert && !pig && room === 'closed' ? ' is-shown' : ''}`}
+        aria-hidden="true"
+      >
+        <span className="nameplate-name">
+          jian cheng <span className="nameplate-han">建成</span>
+        </span>
+        <span className="nameplate-role">software engineer · singapore</span>
+      </div>
 
       <div className={`play-note${phase === 'home' && !played && intro === 'off' ? ' is-shown' : ''}`} aria-hidden="true">
         <span>curr fav</span>

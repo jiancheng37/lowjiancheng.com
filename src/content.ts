@@ -13,7 +13,7 @@ export const PROFILE = {
     'an aspiring software engineer',
     'a pianist',
     'an F1 fanatic',
-    'a (semi) retired police officer',
+    'a part-time police officer',
   ],
 };
 
