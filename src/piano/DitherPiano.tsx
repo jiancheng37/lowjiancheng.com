@@ -194,7 +194,7 @@ const Thoughts: React.FC = () => {
   useContentVersion();
   return (
     <>
-      <p>a glimpse into my mind.</p>
+      <p>a glimpse into my mind. handwritten.</p>
       <ul className="folds toc">
         {THOUGHTS.map((t, i) =>
           t.hidden ? null : (
