@@ -1,7 +1,10 @@
 /* ──────────────────────────────────────────────────────────────────────────
    thoughts — short notes, newest first.
-   To add one: copy an entry, put it at the top, and write.
+   These are the defaults: the live list is edited at /admin and kept in the
+   site's store (liveContent.ts), and this file is only what's shown when
+   the store has nothing yet or can't be reached.
    `date` is shown as written (e.g. 'nov 2026').
+   `soon` lists it greyed out with "soon" and it can't be opened; `hidden` leaves it off the list (a draft).
 
    `body` is plain text, with a few extras (Sheet.tsx draws them):
      a blank line                 starts a new paragraph (a single line break stays a line break)
@@ -19,9 +22,17 @@ export type Thought = {
   date: string;
   title: string;
   body: string;
+  soon?: boolean;
+  hidden?: boolean;
 };
 
 export const THOUGHTS: Thought[] = [
+  {
+    date: 'dec 2026',
+    title: 'my experience interviewing with stripe',
+    body: '',
+    soon: true,
+  },
   {
     date: 'nov 2026',
     title: 'tier-listing swe interview types',

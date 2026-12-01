@@ -29,6 +29,8 @@ export const developPhoto = (
   let raf = 0;
   let gone = false;
   const img = new Image();
+  /* photos uploaded at /admin live on another address: ask for them so their pixels can still be read */
+  if (/^https?:/.test(src) && !src.startsWith(window.location.origin)) img.crossOrigin = 'anonymous';
   img.onload = () => {
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (gone || !ctx) return;

@@ -114,7 +114,8 @@ const PhotoPage: React.FC<{ entry: number; shown: boolean; dot: number; colour: 
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const e = OFF_KEYS[entry];
-  const src = `${process.env.PUBLIC_URL}/off/${e.photo}`;
+  /* a photo from public/off/, or a full address for one uploaded at /admin */
+  const src = /^(https?:)?\//.test(e.photo) ? e.photo : `${process.env.PUBLIC_URL}/off/${e.photo}`;
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return undefined;

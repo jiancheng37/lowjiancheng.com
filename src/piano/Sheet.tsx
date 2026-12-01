@@ -89,7 +89,7 @@ const inline = (text: string): React.ReactNode[] => {
 
 const plainOf = (body: string) =>
   body.replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\]\([^)]*\)/g, ' ').replace(/[#*:[\]]/g, ' ');
-const minutesOf = (t: Thought) => Math.max(1, Math.round(plainOf(t.body).split(/\s+/).filter(Boolean).length / 200));
+export const minutesOf = (t: Thought) => Math.max(1, Math.round(plainOf(t.body).split(/\s+/).filter(Boolean).length / 200));
 
 const srcOf = (src: string) => (/^(https?:)?\//.test(src) ? src : `${process.env.PUBLIC_URL}/thoughts/${src}`);
 
@@ -141,7 +141,7 @@ const SheetImage: React.FC<{ src: string; caption: string; colour: boolean; dot:
   );
 };
 
-const SheetBody: React.FC<{ body: string; colour: boolean; dot: number }> = ({ body, colour, dot }) => (
+export const SheetBody: React.FC<{ body: string; colour: boolean; dot: number }> = ({ body, colour, dot }) => (
   <div className="sheet-body">
     {parseBody(body).map((b, i) => {
       if (b.kind === 'h') return <h3 key={i}>{inline(b.text)}</h3>;

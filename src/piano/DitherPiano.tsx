@@ -7,7 +7,8 @@ import { OFF_KEYS } from './offKeys';
 import { createPianoSound } from './pianoSound';
 import { playSand, SandRun } from './sand';
 import { counterDigits, useVisitor } from './visitor';
-import { THOUGHTS } from './thoughts';
+import { THOUGHTS, type Thought } from './thoughts';
+import { useContentVersion } from './liveContent';
 import { hideSheet, revealSheet, SheetPage, slugOf } from './Sheet';
 
 /* ──────────────────────────────────────────────────────────────────────────
@@ -183,31 +184,40 @@ const SayIt: React.FC = () => {
 /* the thoughts: picking one reads it off the music desk (Sheet.tsx) */
 const ThoughtsContext = React.createContext<(index: number) => void>(() => undefined);
 
+/* a thought that can be opened: not a draft, and not one that's only announced as coming */
+const readable = (t: Thought | undefined) => !!t && !t.hidden && !t.soon;
+/* which thought an address like #thoughts/its-title means */
+const thoughtAt = (slug: string) => THOUGHTS.findIndex((t) => readable(t) && slugOf(t) === slug);
+
 const Thoughts: React.FC = () => {
   const open = useContext(ThoughtsContext);
+  useContentVersion();
   return (
     <>
       <p>a glimpse into my mind.</p>
       <ul className="folds toc">
-        {/* a placeholder for the next one: shown, but not written yet, so it can't be opened */}
-        <li>
-          <button type="button" disabled aria-disabled="true">
-            <span className="row-k">dec 2026</span>
-            <b>my experience interviewing with stripe</b>
-            <span className="fold-mark">soon</span>
-          </button>
-        </li>
-        {THOUGHTS.map((t, i) => (
-          <li key={`${t.date}-${t.title}`}>
-            <button type="button" onClick={() => open(i)}>
-              <span className="row-k">{t.date}</span>
-              <b className={t.title.startsWith('[') ? 'ph' : undefined}>{t.title}</b>
-              <span className="fold-mark" aria-hidden="true">
-                →
-              </span>
-            </button>
-          </li>
-        ))}
+        {THOUGHTS.map((t, i) =>
+          t.hidden ? null : (
+            <li key={`${i}-${t.title}`}>
+              {/* one that's only announced: shown, but not written yet, so it can't be opened */}
+              {t.soon ? (
+                <button type="button" disabled aria-disabled="true">
+                  <span className="row-k">{t.date}</span>
+                  <b>{t.title}</b>
+                  <span className="fold-mark">soon</span>
+                </button>
+              ) : (
+                <button type="button" onClick={() => open(i)}>
+                  <span className="row-k">{t.date}</span>
+                  <b className={t.title.startsWith('[') ? 'ph' : undefined}>{t.title}</b>
+                  <span className="fold-mark" aria-hidden="true">
+                    →
+                  </span>
+                </button>
+              )}
+            </li>
+          ),
+        )}
       </ul>
     </>
   );
@@ -216,12 +226,13 @@ const Thoughts: React.FC = () => {
 /* off the keys: the list is the contents page of the notebook on the bench. Pick one and the book opens to it */
 const OffTheKeys: React.FC = () => {
   const { goTo, current, pageOf } = useContext(BookContext);
+  useContentVersion();
   return (
     <ul className="folds toc">
       {OFF_KEYS.map((p, i) => {
         const page = pageOf(i);
         return (
-          <li key={p.label} className={current === i ? 'is-open' : ''}>
+          <li key={`${i}-${p.label}`} className={current === i ? 'is-open' : ''}>
             <button type="button" onClick={() => goTo(i)} aria-current={current === i ? 'page' : undefined}>
               <b>{p.label}</b>
               <span className="fold-mark" aria-hidden="true">
@@ -751,6 +762,8 @@ const DitherPiano: React.FC = () => {
 
   const [narrow, setNarrow] = useState(() => window.innerWidth / window.innerHeight < 0.85);
   const [phase, setPhase] = useState<Phase>('home');
+  /* bumps when the live thoughts and notebook entries arrive from the store (liveContent.ts) */
+  const contentVersion = useContentVersion();
   const [active, setActive] = useState<PartId | null>(null);
   const [hover, setHover] = useState<PartId | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -1351,7 +1364,8 @@ const DitherPiano: React.FC = () => {
   }, [room]);
 
   /* the notebook: open it at an entry, turn its pages, close it */
-  const layout = useMemo(() => (pageSize ? layoutNotebook(pageSize, narrow) : null), [pageSize, narrow]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the notebook's entries change in place when the live ones arrive
+  const layout = useMemo(() => (pageSize ? layoutNotebook(pageSize, narrow) : null), [pageSize, narrow, contentVersion]);
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
   const perView = narrow ? 1 : 2;
@@ -1580,7 +1594,7 @@ const DitherPiano: React.FC = () => {
     (index: number) => {
       const scene = sceneRef.current;
       const cur = sheetRef.current;
-      if (!scene || index < 0 || index >= THOUGHTS.length) return;
+      if (!scene || !readable(THOUGHTS[index])) return;
       const address = `#thoughts/${slugOf(THOUGHTS[index])}`;
       if (cur) {
         /* another one (by its address, going back and forward): this page goes back into the dots, the next comes up */
@@ -1630,9 +1644,9 @@ const DitherPiano: React.FC = () => {
     if (phase !== 'open' || active !== 'thoughts' || sheetRef.current) return;
     const m = window.location.hash.match(/^#thoughts\/(.+)$/);
     if (!m) return;
-    const i = THOUGHTS.findIndex((t) => slugOf(t) === decodeURIComponent(m[1]));
+    const i = thoughtAt(decodeURIComponent(m[1]));
     if (i >= 0) openThought(i);
-  }, [phase, active, openThought]);
+  }, [phase, active, openThought, contentVersion]);
 
   useEffect(() => {
     const onPop = () => {
@@ -1646,7 +1660,7 @@ const DitherPiano: React.FC = () => {
       }
       const thought = window.location.hash.match(/^#thoughts\/(.+)$/);
       if (thought && activeRef.current === 'thoughts') {
-        const i = THOUGHTS.findIndex((t) => slugOf(t) === decodeURIComponent(thought[1]));
+        const i = thoughtAt(decodeURIComponent(thought[1]));
         if (i >= 0) openThought(i);
         return;
       }
@@ -2073,7 +2087,7 @@ const DitherPiano: React.FC = () => {
         <span className="nameplate-name">
           jian cheng <span className="nameplate-han">建成</span>
         </span>
-        <span className="nameplate-role">software engineer · singapore</span>
+        <span className="nameplate-role">final-year cs @ nus</span>
       </div>
 
       <div className={`play-note${phase === 'home' && !played && intro === 'off' ? ' is-shown' : ''}`} aria-hidden="true">

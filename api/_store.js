@@ -1,0 +1,53 @@
+/* ──────────────────────────────────────────────────────────────────────────
+   Shared by the API routes (the underscore keeps Vercel from serving this
+   file as a route of its own).
+
+   The Upstash Redis store connected to this project in Vercel (Storage →
+   Upstash for Redis) adds its REST address and token as environment
+   variables; any of the usual names work, with or without a custom prefix.
+
+   What's kept there for the site's writing:
+     content:thoughts            the thoughts, as JSON (see src/piano/thoughts.ts)
+     content:offKeys             the notebook's entries, as JSON (src/piano/offKeys.ts)
+     content:history:<kind>      the last 20 saved versions of each, newest first, to go back to
+   ────────────────────────────────────────────────────────────────────────── */
+
+const fromEnv = (suffixes) => {
+  const key = Object.keys(process.env).find((k) => suffixes.some((s) => k === s || k.endsWith(`_${s}`)));
+  return key ? process.env[key] : undefined;
+};
+
+const storeAddress = () => ({
+  url: fromEnv(['KV_REST_API_URL', 'UPSTASH_REDIS_REST_URL']),
+  token: fromEnv(['KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_TOKEN']),
+});
+
+/* one Redis command, e.g. redis('GET', 'key'); throws if the store isn't connected or says no */
+const redis = async (...command) => {
+  const { url, token } = storeAddress();
+  if (!url || !token) throw Object.assign(new Error('store not connected'), { status: 503 });
+  const r = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(command),
+  });
+  if (!r.ok) throw new Error(`store answered ${r.status}`);
+  const body = await r.json();
+  if (body.error) throw new Error(body.error);
+  return body.result;
+};
+
+const KINDS = ['thoughts', 'offKeys'];
+const contentKey = (kind) => `content:${kind}`;
+const historyKey = (kind) => `content:history:${kind}`;
+
+const parse = (raw) => {
+  if (typeof raw !== 'string') return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+};
+
+module.exports = { fromEnv, redis, KINDS, contentKey, historyKey, parse };
