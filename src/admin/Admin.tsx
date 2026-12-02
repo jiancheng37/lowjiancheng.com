@@ -34,6 +34,29 @@ const keepToken = (t: string | null) => {
   }
 };
 
+/* unsaved writing, kept on this device as it's typed, so a reload or a closed tab doesn't lose it.
+   Each list keeps the live version it started from, to tell if the site changed underneath it */
+type Kept = { at: string; base: string; items: unknown[] };
+const KEPT_KEY = (k: Kind) => `jc-admin-draft:${k}`;
+const readKept = (k: Kind): Kept | null => {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEPT_KEY(k)) ?? 'null');
+    return v && Array.isArray(v.items) && typeof v.base === 'string' ? v : null;
+  } catch {
+    return null;
+  }
+};
+/* false when this browser won't keep anything (a private window, storage full) */
+const writeKept = (k: Kind, kept: Kept | null): boolean => {
+  try {
+    if (kept) localStorage.setItem(KEPT_KEY(k), JSON.stringify(kept));
+    else localStorage.removeItem(KEPT_KEY(k));
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 class SignedOut extends Error {}
 
 const call = async (token: string | null, body: Record<string, unknown>) => {
@@ -152,6 +175,9 @@ const Admin: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState<Version[] | null>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const [keeps, setKeeps] = useState(true);
+  /* the live version each list's unsaved changes started from */
+  const base = useRef<Record<Kind, string>>({ thoughts: '', offKeys: '' });
 
   useEffect(() => {
     document.title = 'admin · jian cheng';
@@ -183,8 +209,24 @@ const Admin: React.FC = () => {
           thoughts: Array.isArray(c.thoughts) && c.thoughts.every(isThought) ? c.thoughts : DEFAULTS.thoughts,
           offKeys: Array.isArray(c.offKeys) && c.offKeys.length && c.offKeys.every(isPastime) ? c.offKeys : DEFAULTS.offKeys,
         };
+        /* bring back writing that wasn't saved last time */
+        const back: Lists = { ...lists };
+        const notes: string[] = [];
+        (['thoughts', 'offKeys'] as Kind[]).forEach((k) => {
+          const live = JSON.stringify(lists[k]);
+          base.current[k] = live;
+          const kept = readKept(k);
+          const fits = kept && (k === 'thoughts' ? kept.items.every(isThought) : kept.items.length && kept.items.every(isPastime));
+          if (!kept || !fits || JSON.stringify(kept.items) === live) return;
+          (back as Record<Kind, unknown[]>)[k] = kept.items;
+          base.current[k] = kept.base;
+          notes.push(
+            `${NAMES[k]} from ${when(kept.at)}${kept.base !== live ? ' (the site’s been saved since, from somewhere else: check before saving)' : ''}`,
+          );
+        });
         setSaved(lists);
-        setDraft(lists);
+        setDraft(back);
+        if (notes.length) setStatus({ text: `brought back your unsaved changes to ${notes.join(', and ')}` });
       })
       .catch((x) => !gone && setStatus({ text: `couldn’t load what’s live: ${(x as Error).message}`, bad: true }));
     return () => {
@@ -200,13 +242,24 @@ const Admin: React.FC = () => {
     [draft, saved],
   );
 
-  /* don't lose unsaved writing to a closed tab */
+  /* keep unsaved changes on this device as they're made; forget them once they're saved or thrown away */
   useEffect(() => {
-    if (!dirty.thoughts && !dirty.offKeys) return undefined;
+    if (!draft || !saved) return;
+    let ok = true;
+    (['thoughts', 'offKeys'] as Kind[]).forEach((k) => {
+      if (!dirty[k]) base.current[k] = JSON.stringify(saved[k]);
+      ok = writeKept(k, dirty[k] ? { at: new Date().toISOString(), base: base.current[k], items: draft[k] } : null) && ok;
+    });
+    setKeeps(ok);
+  }, [draft, saved, dirty]);
+
+  /* if this browser can't keep them, at least ask before a closed tab loses them */
+  useEffect(() => {
+    if (keeps || (!dirty.thoughts && !dirty.offKeys)) return undefined;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  }, [dirty, keeps]);
 
   const guard = async <T,>(work: () => Promise<T>): Promise<T | undefined> => {
     setBusy(true);
@@ -516,7 +569,8 @@ a: something else
       {/* saving */}
       <footer className="adm-bar">
         <p className={`adm-status${status?.bad ? ' is-bad' : ''}`}>
-          {status?.text ?? (dirty[kind] ? 'unsaved changes' : 'no unsaved changes')}
+          {status?.text ??
+            (dirty[kind] ? (keeps ? 'unsaved changes, kept on this device till you save' : 'unsaved changes') : 'no unsaved changes')}
         </p>
         <button type="button" className="adm-btn" onClick={openHistory} disabled={busy}>
           earlier saves
