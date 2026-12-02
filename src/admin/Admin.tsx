@@ -1,8 +1,12 @@
 /* ──────────────────────────────────────────────────────────────────────────
    /admin: write and edit the thoughts and the notebook's entries.
-   Behind ADMIN_PASSWORD (api/admin.js). Saving puts the whole list in the
-   site's store, and the site shows it within about ten seconds; the last
-   twenty saves of each list are kept, to go back to.
+   Behind ADMIN_PASSWORD (api/admin.js). Publishing puts the whole list in
+   the site's store, and the site shows it within about ten seconds; the
+   last twenty published versions of each list are kept, to go back to.
+
+   Until then, what's being written is a draft: kept in this browser as
+   it's typed, and synced to the store a moment after each pause, so it
+   survives a reload and follows you to another device.
    ────────────────────────────────────────────────────────────────────────── */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -34,14 +38,33 @@ const keepToken = (t: string | null) => {
   }
 };
 
-/* unsaved writing, kept on this device as it's typed, so a reload or a closed tab doesn't lose it.
-   Each list keeps the live version it started from, to tell if the site changed underneath it */
-type Kept = { at: string; base: string; items: unknown[] };
+/* a draft as the store keeps it (api/admin.js): items null once it's published or thrown away */
+type Draft = { rev: number; at: string; base: string; items: unknown[] | null };
+type Sync = { state: 'syncing' | 'synced' | 'offline' | 'conflict'; at?: string; theirs?: Draft | null };
+const KINDS: Kind[] = ['thoughts', 'offKeys'];
+/* what the store holds when there's no draft */
+const NONE = '-';
+const SYNC_AFTER = 1500;
+
+/* a short fingerprint of a published list, to tell later if the site changed under a draft */
+const hashOf = (s: string) => {
+  let h = 5381;
+  for (let i = 0; i < s.length; i += 1) h = (h * 33 + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+};
+
+const fits = (k: Kind, items: unknown): items is unknown[] =>
+  Array.isArray(items) && (k === 'thoughts' ? items.every(isThought) : items.length > 0 && items.every(isPastime));
+
+/* the same draft, kept in this browser too: it's there at once, offline, and before a sync has happened.
+   rev is the store's revision it builds on, so it's known whether the store has moved on since */
+type Kept = { at: string; base: string; rev: number; items: unknown[] };
 const KEPT_KEY = (k: Kind) => `jc-admin-draft:${k}`;
 const readKept = (k: Kind): Kept | null => {
   try {
     const v = JSON.parse(localStorage.getItem(KEPT_KEY(k)) ?? 'null');
-    return v && Array.isArray(v.items) && typeof v.base === 'string' ? v : null;
+    if (!v || !fits(k, v.items)) return null;
+    return { at: String(v.at), base: typeof v.base === 'string' && v.base.length <= 40 ? v.base : '', rev: Number(v.rev) || 0, items: v.items };
   } catch {
     return null;
   }
@@ -67,7 +90,7 @@ const call = async (token: string | null, body: Record<string, unknown>) => {
   });
   const json = (r.headers.get('content-type') ?? '').includes('json') ? await r.json() : {};
   if (r.status === 401 && body.action !== 'login') throw new SignedOut();
-  if (!r.ok) throw new Error(json.error || `the server answered ${r.status}`);
+  if (!r.ok) throw Object.assign(new Error(json.error || `the server answered ${r.status}`), { status: r.status, body: json });
   return json;
 };
 
@@ -176,8 +199,15 @@ const Admin: React.FC = () => {
   const [history, setHistory] = useState<Version[] | null>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const [keeps, setKeeps] = useState(true);
-  /* the live version each list's unsaved changes started from */
+  const [sync, setSync] = useState<Record<Kind, Sync | null>>({ thoughts: null, offKeys: null });
+  /* the store's draft revision each list builds on, and what the store holds (NONE, or the items as JSON) */
+  const rev = useRef<Record<Kind, number>>({ thoughts: 0, offKeys: 0 });
+  const sent = useRef<Record<Kind, string>>({ thoughts: NONE, offKeys: NONE });
+  /* the published version each draft started from (its fingerprint) */
   const base = useRef<Record<Kind, string>>({ thoughts: '', offKeys: '' });
+  const conflicted = useRef<Record<Kind, boolean>>({ thoughts: false, offKeys: false });
+  const timers = useRef<Record<Kind, number | undefined>>({ thoughts: undefined, offKeys: undefined });
+  const flight = useRef<Record<Kind, Promise<void> | null>>({ thoughts: null, offKeys: null });
 
   useEffect(() => {
     document.title = 'admin · jian cheng';
@@ -193,46 +223,71 @@ const Admin: React.FC = () => {
     setToken(null);
   }, []);
 
-  /* what's live now (or the defaults built into the site, for a list that's never been saved) */
+  const fetchLive = useCallback(async (): Promise<Lists> => {
+    const r = await fetch('/api/content?fresh');
+    const c = (r.headers.get('content-type') ?? '').includes('json') ? await r.json() : {};
+    if (!r.ok) throw new Error(c.error || `the server answered ${r.status}`);
+    return {
+      thoughts: fits('thoughts', c.thoughts) ? (c.thoughts as Thought[]) : DEFAULTS.thoughts,
+      offKeys: fits('offKeys', c.offKeys) ? (c.offKeys as Pastime[]) : DEFAULTS.offKeys,
+    };
+  }, []);
+
+  /* what's live now (or the defaults built into the site, for a list that's never been published),
+     and the drafts: the store's, or this browser's if it's ahead */
   useEffect(() => {
     if (!token) return;
     let gone = false;
-    fetch('/api/content?fresh')
-      .then(async (r) => {
-        const c = (r.headers.get('content-type') ?? '').includes('json') ? await r.json() : {};
-        if (!r.ok) throw new Error(c.error || `the server answered ${r.status}`);
-        return c;
-      })
-      .then((c) => {
+    Promise.all([
+      fetchLive(),
+      call(token, { action: 'drafts' }).catch((x) => {
+        if (x instanceof SignedOut) throw x;
+        return null;
+      }) as Promise<Record<Kind, Draft | null> | null>,
+    ])
+      .then(([lists, drafts]) => {
         if (gone) return;
-        const lists: Lists = {
-          thoughts: Array.isArray(c.thoughts) && c.thoughts.every(isThought) ? c.thoughts : DEFAULTS.thoughts,
-          offKeys: Array.isArray(c.offKeys) && c.offKeys.length && c.offKeys.every(isPastime) ? c.offKeys : DEFAULTS.offKeys,
-        };
-        /* bring back writing that wasn't saved last time */
         const back: Lists = { ...lists };
         const notes: string[] = [];
-        (['thoughts', 'offKeys'] as Kind[]).forEach((k) => {
+        const syncs: Record<Kind, Sync | null> = { thoughts: null, offKeys: null };
+        KINDS.forEach((k) => {
           const live = JSON.stringify(lists[k]);
-          base.current[k] = live;
+          const theirs = drafts?.[k] ?? null;
+          const theirItems = theirs && fits(k, theirs.items) ? theirs.items : null;
+          rev.current[k] = theirs ? Number(theirs.rev) || 0 : 0;
+          sent.current[k] = theirItems ? JSON.stringify(theirItems) : NONE;
+          base.current[k] = hashOf(live);
+          if (!drafts) syncs[k] = { state: 'offline' };
+
+          let use: { at: string; base: string; items: unknown[] } | null = theirItems && theirs ? { at: theirs.at, base: theirs.base, items: theirItems } : null;
           const kept = readKept(k);
-          const fits = kept && (k === 'thoughts' ? kept.items.every(isThought) : kept.items.length && kept.items.every(isPastime));
-          if (!kept || !fits || JSON.stringify(kept.items) === live) return;
-          (back as Record<Kind, unknown[]>)[k] = kept.items;
-          base.current[k] = kept.base;
-          notes.push(
-            `${NAMES[k]} from ${when(kept.at)}${kept.base !== live ? ' (the site’s been saved since, from somewhere else: check before saving)' : ''}`,
-          );
+          if (kept && JSON.stringify(kept.items) !== sent.current[k]) {
+            use = kept;
+            /* this browser wrote on top of a revision the store has since moved past: another device was here */
+            if (drafts && kept.rev !== rev.current[k]) {
+              conflicted.current[k] = true;
+              syncs[k] = { state: 'conflict', theirs };
+            }
+          }
+          if (!use || JSON.stringify(use.items) === live) return;
+          (back as Record<Kind, unknown[]>)[k] = use.items;
+          if (use.base) base.current[k] = use.base;
+          notes.push(`${NAMES[k]} from ${when(use.at)}${use.base && use.base !== hashOf(live) ? ' (the site’s been published since it began: check before publishing)' : ''}`);
         });
         setSaved(lists);
         setDraft(back);
-        if (notes.length) setStatus({ text: `brought back your unsaved changes to ${notes.join(', and ')}` });
+        setSync(syncs);
+        if (notes.length) setStatus({ text: `brought back your draft of ${notes.join(', and ')}` });
       })
-      .catch((x) => !gone && setStatus({ text: `couldn’t load what’s live: ${(x as Error).message}`, bad: true }));
+      .catch((x) => {
+        if (gone) return;
+        if (x instanceof SignedOut) signOut();
+        else setStatus({ text: `couldn’t load what’s live: ${(x as Error).message}`, bad: true });
+      });
     return () => {
       gone = true;
     };
-  }, [token]);
+  }, [token, fetchLive, signOut]);
 
   const dirty = useMemo(
     () => ({
@@ -242,18 +297,83 @@ const Admin: React.FC = () => {
     [draft, saved],
   );
 
-  /* keep unsaved changes on this device as they're made; forget them once they're saved or thrown away */
+  /* the newest of everything, for syncs that run after a pause */
+  const latest = useRef({ draft, saved, dirty, token });
+  latest.current = { draft, saved, dirty, token };
+
+  /* keep the draft in this browser as it's made; forget it once it's published or thrown away */
   useEffect(() => {
     if (!draft || !saved) return;
     let ok = true;
-    (['thoughts', 'offKeys'] as Kind[]).forEach((k) => {
-      if (!dirty[k]) base.current[k] = JSON.stringify(saved[k]);
-      ok = writeKept(k, dirty[k] ? { at: new Date().toISOString(), base: base.current[k], items: draft[k] } : null) && ok;
+    KINDS.forEach((k) => {
+      if (!dirty[k]) base.current[k] = hashOf(JSON.stringify(saved[k]));
+      ok = writeKept(k, dirty[k] ? { at: new Date().toISOString(), base: base.current[k], rev: rev.current[k], items: draft[k] } : null) && ok;
     });
     setKeeps(ok);
   }, [draft, saved, dirty]);
 
-  /* if this browser can't keep them, at least ask before a closed tab loses them */
+  /* send a list's draft to the store (or clear it there), one send at a time */
+  const push = useCallback(
+    async (k: Kind): Promise<void> => {
+      if (flight.current[k]) await flight.current[k];
+      const { draft: d, saved: s, dirty: dt, token: tk } = latest.current;
+      if (!d || !s || !tk || conflicted.current[k]) return;
+      const want = dt[k] ? JSON.stringify(d[k]) : NONE;
+      if (want === sent.current[k]) return;
+      const run = (async () => {
+        setSync((o) => ({ ...o, [k]: { state: 'syncing', at: o[k]?.at } }));
+        try {
+          const r = await call(tk, { action: 'draft', kind: k, rev: rev.current[k], base: base.current[k], items: dt[k] ? d[k] : null });
+          rev.current[k] = Math.max(rev.current[k], Number(r.rev) || 0);
+          sent.current[k] = want;
+          /* this browser's copy now builds on the new revision */
+          const now = latest.current;
+          if (now.draft && now.dirty[k]) {
+            writeKept(k, { at: new Date().toISOString(), base: base.current[k], rev: rev.current[k], items: now.draft[k] });
+          }
+          setSync((o) => ({ ...o, [k]: { state: 'synced', at: r.at } }));
+        } catch (x) {
+          const e = x as Error & { status?: number; body?: { draft?: Draft | null } };
+          if (x instanceof SignedOut) {
+            setStatus({ text: 'signed out, sign in again (your draft is still here)', bad: true });
+            signOut();
+          } else if (e.status === 409) {
+            conflicted.current[k] = true;
+            setSync((o) => ({ ...o, [k]: { state: 'conflict', theirs: e.body?.draft ?? null } }));
+          } else if (e.status === 400) {
+            setSync((o) => ({ ...o, [k]: null }));
+            setStatus({ text: `couldn’t sync the draft: ${e.message}`, bad: true });
+          } else {
+            setSync((o) => ({ ...o, [k]: { state: 'offline' } }));
+            window.clearTimeout(timers.current[k]);
+            timers.current[k] = window.setTimeout(() => push(k), 8000);
+          }
+        }
+      })();
+      flight.current[k] = run;
+      await run;
+      if (flight.current[k] === run) flight.current[k] = null;
+    },
+    [signOut],
+  );
+
+  /* a moment after each pause in the writing, sync it */
+  useEffect(() => {
+    if (!draft || !saved || !token) return;
+    KINDS.forEach((k) => {
+      if (conflicted.current[k]) return;
+      const want = dirty[k] ? JSON.stringify(draft[k]) : NONE;
+      window.clearTimeout(timers.current[k]);
+      if (want !== sent.current[k]) timers.current[k] = window.setTimeout(() => push(k), SYNC_AFTER);
+    });
+  }, [draft, saved, dirty, token, push]);
+
+  useEffect(() => {
+    const t = timers.current;
+    return () => KINDS.forEach((k) => window.clearTimeout(t[k]));
+  }, []);
+
+  /* if this browser can't keep the draft, at least ask before a closed tab loses what hasn't synced */
   useEffect(() => {
     if (keeps || (!dirty.thoughts && !dirty.offKeys)) return undefined;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -267,7 +387,7 @@ const Admin: React.FC = () => {
       return await work();
     } catch (x) {
       if (x instanceof SignedOut) {
-        setStatus({ text: 'signed out, sign in again (your changes are still here)', bad: true });
+        setStatus({ text: 'signed out, sign in again (your draft is still here)', bad: true });
         signOut();
       } else setStatus({ text: (x as Error).message, bad: true });
       return undefined;
@@ -297,7 +417,7 @@ const Admin: React.FC = () => {
   };
   const remove = () => {
     if (kind === 'offKeys' && list.length <= 1) return;
-    if (!window.confirm(`delete “${'title' in list[at] ? (list[at] as Thought).title : (list[at] as Pastime).label}”? (it’s gone once you save)`)) return;
+    if (!window.confirm(`delete “${'title' in list[at] ? (list[at] as Thought).title : (list[at] as Pastime).label}”? (it’s gone from the site once you publish)`)) return;
     setList(list.filter((_, i) => i !== at));
     select(Math.max(0, at - 1));
   };
@@ -312,13 +432,43 @@ const Admin: React.FC = () => {
 
   const save = () =>
     guard(async () => {
-      const { at: savedAt } = await call(token, { action: 'save', kind, items: draft[kind] });
+      window.clearTimeout(timers.current[kind]);
+      if (flight.current[kind]) await flight.current[kind];
+      const { at: savedAt, rev: r } = await call(token, { action: 'save', kind, items: draft[kind] });
+      rev.current[kind] = Math.max(rev.current[kind], Number(r) || 0);
+      sent.current[kind] = NONE;
+      conflicted.current[kind] = false;
+      setSync({ ...sync, [kind]: null });
       setSaved({ ...saved, [kind]: draft[kind] });
-      setStatus({ text: `saved ${when(savedAt)}. live on the site within about ten seconds` });
+      setStatus({ text: `published ${when(savedAt)}. live on the site within about ten seconds` });
     });
   const discard = () => {
-    if (!window.confirm(`throw away your unsaved changes to ${NAMES[kind]}?`)) return;
+    if (!window.confirm(`throw away your draft of ${NAMES[kind]} and go back to what’s on the site?`)) return;
     setDraft({ ...draft, [kind]: saved[kind] });
+  };
+
+  /* another device changed this draft: take theirs, or keep this one and write over it */
+  const takeTheirs = () =>
+    guard(async () => {
+      const theirs = sync[kind]?.theirs ?? null;
+      const live = await fetchLive();
+      const items = theirs && fits(kind, theirs.items) ? theirs.items : live[kind];
+      rev.current[kind] = theirs ? Number(theirs.rev) || 0 : 0;
+      sent.current[kind] = theirs && fits(kind, theirs.items) ? JSON.stringify(theirs.items) : NONE;
+      base.current[kind] = theirs?.base || hashOf(JSON.stringify(live[kind]));
+      conflicted.current[kind] = false;
+      setSync({ ...sync, [kind]: theirs ? { state: 'synced', at: theirs.at } : null });
+      setSaved({ ...saved, [kind]: live[kind] });
+      setDraft({ ...draft, [kind]: items });
+      setStatus({ text: theirs?.items ? `loaded the draft from the other device (${when(theirs.at)})` : 'the other device published or threw away the draft: this is what’s on the site now' });
+    });
+  const keepMine = () => {
+    const theirs = sync[kind]?.theirs ?? null;
+    rev.current[kind] = theirs ? Number(theirs.rev) || 0 : 0;
+    sent.current[kind] = '';
+    conflicted.current[kind] = false;
+    setStatus(null);
+    push(kind);
   };
   const openHistory = () =>
     guard(async () => {
@@ -330,7 +480,7 @@ const Admin: React.FC = () => {
     if (!ok) return;
     setDraft({ ...draft, [kind]: v.items });
     setHistory(null);
-    setStatus({ text: `loaded the version from ${when(v.at)}. save to put it back on the site` });
+    setStatus({ text: `loaded the version from ${when(v.at)}. publish to put it back on the site` });
   };
 
   const upload = (file: File) =>
@@ -356,6 +506,16 @@ const Admin: React.FC = () => {
   };
 
   const item = list[at];
+  const syncing = sync[kind];
+  const syncNote = !syncing
+    ? ''
+    : syncing.state === 'syncing'
+      ? 'syncing draft…'
+      : syncing.state === 'offline'
+        ? dirty[kind] ? (keeps ? 'offline: draft kept on this device' : 'offline') : ''
+        : syncing.state === 'synced' && dirty[kind] && syncing.at
+          ? `draft synced ${when(syncing.at)}`
+          : '';
 
   return (
     <div className="adm">
@@ -373,7 +533,7 @@ const Admin: React.FC = () => {
               }}
             >
               {NAMES[k]}
-              {dirty[k] && <i className="adm-dot" title="unsaved changes" />}
+              {dirty[k] && <i className="adm-dot" title="not published yet" />}
             </button>
           ))}
         </nav>
@@ -566,27 +726,41 @@ a: something else
         </section>
       </div>
 
-      {/* saving */}
+      {/* publishing */}
       <footer className="adm-bar">
-        <p className={`adm-status${status?.bad ? ' is-bad' : ''}`}>
-          {status?.text ??
-            (dirty[kind] ? (keeps ? 'unsaved changes, kept on this device till you save' : 'unsaved changes') : 'no unsaved changes')}
-        </p>
-        <button type="button" className="adm-btn" onClick={openHistory} disabled={busy}>
-          earlier saves
-        </button>
-        <button type="button" className="adm-btn" onClick={discard} disabled={busy || !dirty[kind]}>
-          discard
-        </button>
-        <button type="button" className="adm-btn is-main" onClick={save} disabled={busy || !dirty[kind]}>
-          {busy ? 'working…' : `save ${NAMES[kind]}`}
-        </button>
+        {sync[kind]?.state === 'conflict' ? (
+          <>
+            <p className="adm-status is-bad">this draft was changed on another device{sync[kind]?.theirs ? ` (${when(sync[kind]?.theirs?.at ?? '')})` : ''}</p>
+            <button type="button" className="adm-btn" onClick={takeTheirs} disabled={busy}>
+              load theirs
+            </button>
+            <button type="button" className="adm-btn" onClick={keepMine} disabled={busy}>
+              keep mine
+            </button>
+          </>
+        ) : (
+          <>
+            <p className={`adm-status${status?.bad ? ' is-bad' : ''}`}>
+              {status?.text ?? (dirty[kind] ? 'not published yet' : 'nothing unpublished')}
+            </p>
+            {syncNote && <span className="adm-sync">{syncNote}</span>}
+            <button type="button" className="adm-btn" onClick={openHistory} disabled={busy}>
+              earlier versions
+            </button>
+            <button type="button" className="adm-btn" onClick={discard} disabled={busy || !dirty[kind]}>
+              discard draft
+            </button>
+            <button type="button" className="adm-btn is-main" onClick={save} disabled={busy || !dirty[kind]}>
+              {busy ? 'working…' : `publish ${NAMES[kind]}`}
+            </button>
+          </>
+        )}
       </footer>
 
       {history && (
         <div className="adm-modal" role="dialog" aria-label="earlier saves" onClick={() => setHistory(null)}>
           <div onClick={(e) => e.stopPropagation()} role="presentation">
-            <h2>earlier saves of {NAMES[kind]}</h2>
+            <h2>published versions of {NAMES[kind]}</h2>
             {history.length ? (
               <ul>
                 {history.map((v) => (
@@ -600,7 +774,7 @@ a: something else
                 ))}
               </ul>
             ) : (
-              <p className="adm-note">nothing saved yet</p>
+              <p className="adm-note">nothing published from here yet</p>
             )}
             <button type="button" className="adm-btn" onClick={() => setHistory(null)}>
               close

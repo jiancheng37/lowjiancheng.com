@@ -174,3 +174,6 @@
   .adm-photo { grid-template-columns: minmax(0, 1fr); }
   .adm-sheet { max-height: none; padding: 24px 20px 32px; }
 }
+
+/* where the draft is: synced to the store, syncing, or only on this device */
+.adm-sync { font-size: 11px; opacity: 0.6; white-space: nowrap; }

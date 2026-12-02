@@ -10,6 +10,8 @@
      content:thoughts            the thoughts, as JSON (see src/piano/thoughts.ts)
      content:offKeys             the notebook's entries, as JSON (src/piano/offKeys.ts)
      content:history:<kind>      the last 20 saved versions of each, newest first, to go back to
+     content:draft:<kind>        unpublished changes in /admin, synced as they're typed:
+                                 { rev, at, base, items }, items null once published or thrown away
    ────────────────────────────────────────────────────────────────────────── */
 
 const fromEnv = (suffixes) => {
@@ -40,6 +42,7 @@ const redis = async (...command) => {
 const KINDS = ['thoughts', 'offKeys'];
 const contentKey = (kind) => `content:${kind}`;
 const historyKey = (kind) => `content:history:${kind}`;
+const draftKey = (kind) => `content:draft:${kind}`;
 
 const parse = (raw) => {
   if (typeof raw !== 'string') return null;
@@ -50,4 +53,4 @@ const parse = (raw) => {
   }
 };
 
-module.exports = { fromEnv, redis, KINDS, contentKey, historyKey, parse };
+module.exports = { fromEnv, redis, KINDS, contentKey, historyKey, draftKey, parse };

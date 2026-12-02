@@ -8,9 +8,17 @@
 
      { action: 'login', password }            → { token }
    and with the header  Authorization: Bearer <token>:
-     { action: 'save', kind, items }          → { ok, at }   kind: 'thoughts' | 'offKeys'
+     { action: 'save', kind, items }          → { ok, at, rev }   kind: 'thoughts' | 'offKeys'
+     { action: 'drafts' }                     → { thoughts, offKeys }: each { rev, at, base, items } or null
+     { action: 'draft', kind, rev, base, items }  → { rev, at }, or 409 { draft } if another device got there first
      { action: 'history', kind }              → { versions: [{ at, items }] }, newest first
      { action: 'upload', name, type, data }   → { url }      data: the image, base64
+
+   A draft is what's being written in /admin and isn't on the site yet,
+   synced a moment after each pause in typing so any device can pick it up.
+   Each write says which revision it builds on; if another device has
+   written since, it's turned away with theirs, so neither is lost quietly.
+   Publishing (save) clears the draft, as items: null.
 
    Uploads go to the Vercel Blob store connected to the project (Storage →
    Blob, which adds BLOB_READ_WRITE_TOKEN). The page shrinks a photo before
@@ -18,7 +26,7 @@
    ────────────────────────────────────────────────────────────────────────── */
 
 const crypto = require('crypto');
-const { redis, KINDS, contentKey, historyKey, parse } = require('./_store');
+const { redis, KINDS, contentKey, historyKey, draftKey, parse } = require('./_store');
 
 const DAY = 24 * 60 * 60 * 1000;
 const sha = (s) => crypto.createHash('sha256').update(s).digest();
@@ -92,6 +100,32 @@ module.exports = async (req, res) => {
     const auth = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
     if (!tokenOk(auth)) return res.status(401).json({ error: 'signed out' });
 
+    if (body.action === 'drafts') {
+      const raw = await redis('MGET', ...KINDS.map(draftKey));
+      return res.status(200).json(Object.fromEntries(KINDS.map((k, i) => [k, parse(raw[i])])));
+    }
+
+    /* the draft after this one: a revision past whatever's there */
+    const nextDraft = async (kind, items, base) => {
+      const now = parse(await redis('GET', draftKey(kind)));
+      const draft = { rev: ((now && Number(now.rev)) || 0) + 1, at: new Date().toISOString(), base: items ? String(base || '') : '', items };
+      await redis('SET', draftKey(kind), JSON.stringify(draft));
+      return draft;
+    };
+
+    if (body.action === 'draft') {
+      if (!KINDS.includes(body.kind)) return res.status(400).json({ error: 'unknown kind' });
+      const check = CHECKS[body.kind];
+      const items = body.items === null ? null : body.items;
+      if (items !== null && (!Array.isArray(items) || items.length > check.most || !items.every(check.ok))) {
+        return res.status(400).json({ error: 'that doesn’t look right: a field is missing or too long' });
+      }
+      const now = parse(await redis('GET', draftKey(body.kind)));
+      if (((now && Number(now.rev)) || 0) !== Number(body.rev || 0)) return res.status(409).json({ draft: now });
+      const { rev, at } = await nextDraft(body.kind, items && items.map(check.keep), String(body.base || '').slice(0, 40));
+      return res.status(200).json({ rev, at });
+    }
+
     if (body.action === 'save' || body.action === 'history') {
       if (!KINDS.includes(body.kind)) return res.status(400).json({ error: 'unknown kind' });
       const check = CHECKS[body.kind];
@@ -112,7 +146,8 @@ module.exports = async (req, res) => {
       await redis('SET', contentKey(body.kind), json);
       await redis('LPUSH', historyKey(body.kind), JSON.stringify({ at, items: clean }));
       await redis('LTRIM', historyKey(body.kind), '0', '19');
-      return res.status(200).json({ ok: true, at });
+      const { rev } = await nextDraft(body.kind, null);
+      return res.status(200).json({ ok: true, at, rev });
     }
 
     if (body.action === 'upload') {
