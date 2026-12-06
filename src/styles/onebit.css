@@ -154,6 +154,65 @@ body {
 
 .concert-veil { position: fixed; inset: 0; z-index: 50; outline: none; }
 
+/* the rig up (rig.ts): the labels, notes and song buttons switch off as they do for concert mode, but the sound
+   button stays, and what's playing sits in the other corner */
+.is-rig .leaders,
+.is-rig .tags,
+.is-rig .play-note,
+.is-rig .cam-callout { opacity: 0; pointer-events: none; }
+.is-rig .deck > :not(.mute) { display: none; }
+
+.rig-deck {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: calc(100vw - 92px); /* clear of the sound button */
+  padding: 7px 12px 9px;
+  border: 2px solid var(--paper);
+  background: var(--ink);
+  color: var(--paper);
+  /* drawn in once the rig's most of the way up */
+  animation: box-draw 340ms cubic-bezier(0.2, 0.7, 0.3, 1) 1700ms both;
+}
+.rig-fig { font-family: var(--mono); font-size: 11px; opacity: 0.7; }
+.rig-row { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.rig-track {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--display);
+  font-size: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rig-row button,
+.rig-out {
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.rig-row button { font-family: var(--display); font-size: 22px; line-height: 1; }
+.rig-out {
+  padding: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  opacity: 0.7;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+.rig-row button:hover,
+.rig-row button:focus-visible,
+.rig-out:hover,
+.rig-out:focus-visible { opacity: 1; outline: none; }
+.rig-row button:focus-visible { text-decoration: underline; }
+
 .play:hover,
 .play:focus-visible,
 .play.is-on { background: var(--paper); color: var(--ink); outline: none; }
@@ -1059,6 +1118,7 @@ body {
   .is-shown .print.is-seen .print-cap { animation: none; opacity: 1; }
   .setlist-toggle.is-fresh { animation: none; }
   .concert-on { animation: none; }
+  .rig-deck { animation: none; }
   .setlist li { animation: none; opacity: 1; }
 }
 
