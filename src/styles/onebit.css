@@ -1160,6 +1160,9 @@ body {
    scene under them is (scene.ts, colourRoom.ts), and the notebook photos' paper dots (Notebook.tsx) */
 .is-colour .sheet { --rule: rgb(31 29 27 / 12%); --sheet-paper: #faf8f4; --sheet-ink: #1f1d1b; }
 .is-colour .nb-page { --paper: #faf8f4; --ink: #1f1d1b; }
+/* the phone's row of entries above the page sits on the bench's dark cover, not on paper: cream, like the 1-bit one */
+.is-colour .nb-index button { color: #faf8f4; text-shadow: 0 1px 3px rgb(20 16 12 / 45%); }
+.is-colour .nb-index button:focus-visible { outline-color: #faf8f4; }
 .is-colour .sheet-staves i { height: 1px; background: #1f1d1b; }
 .is-colour :is(.rows, .glyphs, .folds) { border-top: 1px solid var(--line); }
 .is-colour :is(.rows li, .glyphs li, .folds li) { border-bottom: 1px solid var(--line); }
