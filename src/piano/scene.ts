@@ -1516,6 +1516,8 @@ export const createPianoScene = (
      now (the sun joining the scene, meadow-only things hiding), and the rest is built a slice at a time in idle
      moments once prepareColour() is called after the intro, or all at once if the dandelion is blown first */
   let colourWorld: ColourWorld | null = null;
+  let disposed = false;
+  let colourWarm = false; // built, compiled, and one frame drawn
   const colourRun = buildColourWorld({
     renderer,
     scene,
@@ -1562,9 +1564,22 @@ export const createPianoScene = (
     const keep = renderer.getRenderTarget();
     renderer.setRenderTarget(colourTarget);
     w.enter(camera);
-    renderer.compileAsync(scene, camera).catch(() => undefined);
+    const ready = renderer.compileAsync(scene, camera).catch(() => undefined);
     w.leave();
     renderer.setRenderTarget(keep);
+    /* then one real colour frame, drawn off screen into the tiny target nobody sees: compiling alone leaves the
+       textures, the sun's shadow map and the meadow's buffers to be sent to the GPU on the first frame that needs
+       them, and on a phone that was a tenth of a second's freeze right as the colour came in */
+    void ready.then(() => {
+      if (disposed) return;
+      const was = renderer.getRenderTarget();
+      w.enter(camera);
+      renderer.setRenderTarget(colourTarget);
+      renderer.render(scene, camera);
+      w.leave();
+      renderer.setRenderTarget(was);
+      colourWarm = true;
+    });
   };
   /* run slices until the budget (ms) is spent; true once the world is ready */
   const stepColour = (budget: number) => {
@@ -2207,8 +2222,10 @@ export const createPianoScene = (
         /* the gust takes the seeds, and the colour comes in behind them */
         shiver = Math.max(shiver, Math.exp(-e / 450));
         seedClock = Math.min(FLIGHT_END, e / 1000);
-        /* blown before the meadow was ready: the seeds go anyway, and the colour waits for the last slices */
-        if (!colourWorld && !stepColour(24)) shift.waveAt = Math.max(shift.waveAt, e);
+        /* blown before the meadow was ready: the seeds go anyway, and the colour waits for the last slices and
+           its first frame. The slices stay small so the gust itself keeps moving smoothly */
+        if (!colourWorld) stepColour(8);
+        if (!colourWarm) shift.waveAt = Math.max(shift.waveAt, e);
         const w = Math.min(1, Math.max(0, (e - shift.waveAt) / 2900));
         wave = w * w * (3 - 2 * w);
         if (!shift.turned && e > shift.waveAt + 1350) {
@@ -2515,7 +2532,19 @@ export const createPianoScene = (
       if (shift) return;
       const now = performance.now();
       colourOn = !colourOn;
-      if (colourOn) setHiRes(true);
+      if (colourOn) {
+        setHiRes(true);
+        /* the full-size colour target is made on the first draw into it: do that now, on the tap, rather than in the
+           middle of the colour coming in, where a big screen showed it as a stutter */
+        if (colourWorld && colourWarm) {
+          const was = renderer.getRenderTarget();
+          colourWorld.enter(camera);
+          renderer.setRenderTarget(colourTarget);
+          renderer.render(scene, camera);
+          colourWorld.leave();
+          renderer.setRenderTarget(was);
+        }
+      }
       if (reduceMotion) {
         /* no gust to cover the last slices: finish the meadow now */
         if (colourOn) stepColour(Infinity);
@@ -2788,6 +2817,7 @@ export const createPianoScene = (
       flap.rotation.z = 0;
     },
     dispose() {
+      disposed = true;
       cancelAnimationFrame(raf);
       renderer.dispose();
       target.dispose();
