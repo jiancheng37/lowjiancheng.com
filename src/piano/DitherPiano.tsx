@@ -712,6 +712,7 @@ const Darkroom: React.FC<{ developing: boolean; colour: boolean; dot: number; na
 
 type Phase = 'home' | 'flying' | 'open' | 'closing';
 type Room = 'closed' | 'entering' | 'open' | 'leaving' | 'returning';
+type DandSpot = 'below' | 'above' | 'right' | 'left'; // where the dandelion's label sits, round its head
 type BookState = 'closed' | 'opening' | 'open' | 'turning' | 'closing';
 type Box = { x: number; y: number; w: number; h: number };
 
@@ -807,6 +808,14 @@ const DitherPiano: React.FC = () => {
   /* the dandelion, out of shot until the camera backs off: hovering it, and whether it's been blown (the page in
      colour, out in the meadow) */
   const [dandelionHover, setDandelionHover] = useState(false);
+  /* its label, like the camera's: up once it's grown on the stage (the frame loop says when), drawn in from then */
+  const [dandUp, setDandUp] = useState(false);
+  const dandUpRef = useRef(false);
+  const dandIn = useRef<number | null>(null);
+  const dandSpot = useRef<DandSpot | null>(null);
+  const dandTagRef = useRef<HTMLButtonElement>(null);
+  const dandLineRef = useRef<SVGLineElement>(null);
+  const dandDotRef = useRef<SVGRectElement>(null);
   /* the carved pig: picked up close (no label, it's there to be found). While it's up, a drag turns it and a click
      anywhere else puts it back */
   const [pig, setPig] = useState(false);
@@ -1040,7 +1049,8 @@ const DitherPiano: React.FC = () => {
       const calloutAt = (k: number) =>
         calloutsIn.current === null ? labelDraw(-1) : labelDraw(now - calloutsIn.current - k * CALLOUT_STAGGER, CALLOUT_PACE);
       /* a callout's box drawn out from where its leader meets it (its middle on a phone, near its right end
-         otherwise), its leader run out from the dot toward that point, and its words inked to the level given */
+         otherwise, unless it says), its leader run out from the dot toward that point, and its words inked to the
+         level given */
       const drawCallout = (
         key: string,
         d: LabelDraw,
@@ -1050,9 +1060,17 @@ const DitherPiano: React.FC = () => {
         dot: SVGRectElement | null,
         from: { x: number; y: number },
         to: { x: number; y: number },
+        meets: 'middle' | 'left' | 'right' = n ? 'middle' : 'right',
       ) => {
         const hide = d.drawn <= 0 ? tw : Math.min(tw, snap((1 - d.drawn) * tw));
-        tag.style.clipPath = d.drawn >= 1 ? '' : n ? `inset(0 ${hide / 2}px 0 ${hide / 2}px)` : `inset(0 0 0 ${hide}px)`;
+        tag.style.clipPath =
+          d.drawn >= 1
+            ? ''
+            : meets === 'middle'
+              ? `inset(0 ${hide / 2}px 0 ${hide / 2}px)`
+              : meets === 'right'
+                ? `inset(0 0 0 ${hide}px)`
+                : `inset(0 ${hide}px 0 0)`;
         if (calloutInk.current[key] !== d.ink) {
           calloutInk.current[key] = d.ink;
           Array.from(tag.children).forEach((el) => setDotMask(el as HTMLElement, d.ink));
@@ -1096,7 +1114,55 @@ const DitherPiano: React.FC = () => {
         const ex = n ? tx + tw / 2 : tx + tw - 14;
         drawCallout('notebook', calloutAt(0), bookTag, tw, bookLineRef.current, bookDotRef.current, b, { x: ex, y: ty + th });
       }
-      /* 5. the open notebook: lay each page of text exactly over its page in the scene */
+      /* 5. the dandelion's label, once it's grown on the stage: what blowing it does is left to find out */
+      const dv = info.dandelion;
+      /* only while its head is on screen: from the usual distance it can stand just out of shot */
+      const inView = dv.visible && dv.x > 8 && dv.x < window.innerWidth - 8 && dv.y > 8 && dv.y < window.innerHeight - 24;
+      const grown = inView && dv.grown > (dandUpRef.current ? 0.5 : 0.9);
+      if (grown !== dandUpRef.current) {
+        dandUpRef.current = grown;
+        setDandUp(grown);
+      }
+      const dandTag = dandTagRef.current;
+      if (dandTag) {
+        if (!dandTag.parentElement?.classList.contains('is-on')) dandIn.current = null;
+        else if (dandIn.current === null) dandIn.current = STILL ? -Infinity : now;
+        /* out on the open stage: the first spot round the flower that's on screen and clear of the other labels and
+           the song buttons (where it was last frame, if that still is, so it doesn't hop about as the camera moves) */
+        const { w: tw, h: th } = sizeOf(dandTag);
+        const W = window.innerWidth;
+        const H = window.innerHeight;
+        const gap = n ? 40 : 52;
+        const side = n ? 30 : 56;
+        const spots: Record<DandSpot, { x: number; y: number; end: { x: number; y: number }; meets: 'middle' | 'left' | 'right' }> = {
+          below: { x: dv.x - tw / 2, y: dv.y + gap, end: { x: dv.x, y: dv.y + gap }, meets: 'middle' },
+          above: { x: dv.x - tw / 2, y: dv.y - gap - th, end: { x: dv.x, y: dv.y - gap }, meets: 'middle' },
+          right: { x: dv.x + side, y: dv.y - th / 2 + 8, end: { x: dv.x + side, y: dv.y + 8 }, meets: 'left' },
+          left: { x: dv.x - side - tw, y: dv.y - th / 2 + 8, end: { x: dv.x - side, y: dv.y + 8 }, meets: 'right' },
+        };
+        const order: DandSpot[] = n ? ['below', 'left', 'right', 'above'] : ['right', 'left', 'below', 'above'];
+        const onScreen = (k: DandSpot) => {
+          const s = spots[k];
+          return s.x >= 12 && s.x + tw <= W - 12 && s.y >= 16 && s.y + th <= H - 16;
+        };
+        const deck = dandUpRef.current ? deckRef.current?.getBoundingClientRect() : undefined;
+        const taken = visible.map((l) => ({ x: l.left, y: l.ly - l.lh / 2, w: l.lw, h: l.lh }));
+        if (deck) taken.push({ x: deck.left, y: deck.top, w: deck.width, h: deck.height });
+        const clear = (k: DandSpot) =>
+          onScreen(k) &&
+          !taken.some((b) => spots[k].x < b.x + b.w + 8 && b.x < spots[k].x + tw + 8 && spots[k].y < b.y + b.h + 8 && b.y < spots[k].y + th + 8);
+        const was = dandSpot.current;
+        const pick = was && clear(was) ? was : (order.find(clear) ?? order.find(onScreen) ?? order[0]);
+        dandSpot.current = pick;
+        const spot = spots[pick];
+        const tx = snap(Math.min(W - tw - 12, Math.max(12, spot.x)));
+        const ty = snap(Math.min(H - th - 16, Math.max(16, spot.y)));
+        dandTag.style.transform = `translate(${tx}px, ${ty}px)`;
+        const end = spot.meets === 'middle' ? { x: tx + tw / 2, y: spot.end.y } : spot.end;
+        const d = dandIn.current === null ? labelDraw(-1) : labelDraw(now - dandIn.current, CALLOUT_PACE);
+        drawCallout('dandelion', d, dandTag, tw, dandLineRef.current, dandDotRef.current, dv, end, spot.meets);
+      }
+      /* 6. the open notebook: lay each page of text exactly over its page in the scene */
       if (info.book) {
         const r = info.book.right;
         const w = Math.round((Math.hypot(r[2] - r[0], r[3] - r[1]) + Math.hypot(r[4] - r[6], r[5] - r[7])) / 2);
@@ -1844,6 +1910,15 @@ const DitherPiano: React.FC = () => {
     hoverKeys(midi);
   };
 
+  /* the seeds go off on a gust and everything turns over to colour (or, out in the meadow, back) */
+  const blowDandelion = () => {
+    sceneRef.current?.blowDandelion((on) => {
+      setTurning(true);
+      setColour(on);
+      window.setTimeout(() => setTurning(false), 1200);
+    });
+  };
+
   const onCanvasClick = (e: React.MouseEvent) => {
     if (suppressClick.current) {
       suppressClick.current = false;
@@ -1877,11 +1952,7 @@ const DitherPiano: React.FC = () => {
       return;
     }
     if (dandelion) {
-      sceneRef.current!.blowDandelion((on) => {
-        setTurning(true);
-        setColour(on);
-        window.setTimeout(() => setTurning(false), 1200);
-      });
+      blowDandelion();
       return;
     }
     if (part) open(part);
@@ -1890,6 +1961,7 @@ const DitherPiano: React.FC = () => {
   const shown = phase === 'open';
   const benchOn = active === 'off' && phase === 'open' && room === 'closed' && bookState === 'closed';
   const camOn = benchOn;
+  const dandOn = dandUp && phase === 'home' && !pig && !colour && !turning && intro === 'off';
   const pagesShown = (bookState === 'open' || bookState === 'turning' || bookState === 'closing') && !!layout && pendingEntry === null;
 
   /* what each page shows. Mid-turn: the page underneath is already the destination, and the sheet in the air
@@ -2004,6 +2076,25 @@ const DitherPiano: React.FC = () => {
         >
           <span className="tag-fig">camera.raw</span>
           <span className="tag-label">look inside</span>
+        </button>
+      </div>
+
+      <div className={`cam-callout dand-callout${dandOn ? ' is-on' : ''}`} aria-hidden={!dandOn}>
+        <svg className="cam-leader" aria-hidden="true">
+          <line ref={dandLineRef} />
+          <rect ref={dandDotRef} width="6" height="6" />
+        </svg>
+        <button
+          ref={dandTagRef}
+          type="button"
+          className={`tag cam-tag${dandelionHover ? ' is-hot' : ''}`}
+          onClick={blowDandelion}
+          onPointerEnter={() => setDandelionHover(true)}
+          onPointerLeave={() => setDandelionHover(false)}
+          tabIndex={dandOn ? 0 : -1}
+        >
+          <span className="tag-fig">dandelion.wsh</span>
+          <span className="tag-label">make a wish</span>
         </button>
       </div>
 

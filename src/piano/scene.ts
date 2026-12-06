@@ -30,6 +30,8 @@ export type FrameInfo = {
   behind: Record<PartId, boolean>;
   camera: ScreenPoint;
   notebook: ScreenPoint;
+  /* the dandelion's head on screen, and how far it's grown on the stage (0 while it's away, or in the meadow) */
+  dandelion: ScreenPoint & { grown: number };
   book: BookQuads | null;
   leaf: LeafQuads | null;
   flicks: number;
@@ -1484,6 +1486,7 @@ export const createPianoScene = (
   aura.userData.colourToo = true;
   dandelion.stalk.add(aura);
   const auraTurn = new THREE.Quaternion();
+  const dandHead = new THREE.Vector3();
   [
     [1.9, 1.96],
     [1.62, 1.66],
@@ -2434,6 +2437,7 @@ export const createPianoScene = (
       behind,
       camera: project(camSpot),
       notebook: project(bookSpot),
+      dandelion: { ...project(aura.getWorldPosition(dandHead)), grown: colourOn || shift ? 0 : dandVis },
       book: quads,
       leaf: leafQuads,
       flicks: flicksDone,

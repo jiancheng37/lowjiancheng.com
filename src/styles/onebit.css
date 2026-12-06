@@ -570,6 +570,7 @@ body {
 .cam-leader line { stroke: var(--paper); stroke-width: 2; shape-rendering: crispEdges; stroke-dasharray: 4 4; }
 .cam-leader rect { fill: var(--paper); shape-rendering: crispEdges; }
 .phase-open .cam-callout .cam-tag { pointer-events: auto; }
+.dand-callout.is-on .cam-tag { pointer-events: auto; }
 
 /* the aperture: shuts as the camera reaches the lens, opens on the darkroom */
 .iris { position: fixed; inset: 0; z-index: 38; pointer-events: none; }
