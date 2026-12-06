@@ -12,6 +12,11 @@
      content:history:<kind>      the last 20 saved versions of each, newest first, to go back to
      content:draft:<kind>        unpublished changes in /admin, synced as they're typed:
                                  { rev, at, base, items }, items null once published or thrown away
+
+   And for the daily visits email (api/visit.js, api/digest.js):
+     visits:<date>               that day's visits (Singapore time), one hash field per visit, kept 60 days
+     visits:day:<id>             which day a visit started on, for its later reports
+     visits:sent:<date>          set once that day's email has gone out
    ────────────────────────────────────────────────────────────────────────── */
 
 const fromEnv = (suffixes) => {
@@ -44,6 +49,10 @@ const contentKey = (kind) => `content:${kind}`;
 const historyKey = (kind) => `content:history:${kind}`;
 const draftKey = (kind) => `content:draft:${kind}`;
 
+/* the date in Singapore, e.g. 2026-12-06 */
+const dayOf = (ms) => new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 10);
+const visitsKey = (day) => `visits:${day}`;
+
 const parse = (raw) => {
   if (typeof raw !== 'string') return null;
   try {
@@ -53,4 +62,4 @@ const parse = (raw) => {
   }
 };
 
-module.exports = { fromEnv, redis, KINDS, contentKey, historyKey, draftKey, parse };
+module.exports = { fromEnv, redis, KINDS, contentKey, historyKey, draftKey, parse, dayOf, visitsKey };

@@ -7,6 +7,7 @@ import { OFF_KEYS } from './offKeys';
 import { createPianoSound } from './pianoSound';
 import { playSand, SandRun } from './sand';
 import { counterDigits, useVisitor } from './visitor';
+import { noteVisit, startVisit } from './visit';
 import { THOUGHTS, type Thought } from './thoughts';
 import { useContentVersion } from './liveContent';
 import { hideSheet, revealSheet, SheetPage, slugOf } from './Sheet';
@@ -902,6 +903,30 @@ const DitherPiano: React.FC = () => {
   });
   const [fresh, setFresh] = useState(false);
   const [listOpen, setListOpen] = useState(false);
+
+  /* for the daily visits email: what this visitor got up to */
+  useEffect(() => startVisit(), []);
+  useEffect(() => {
+    if (active) noteVisit(active === 'off' ? 'off the keys' : active);
+  }, [active]);
+  useEffect(() => {
+    if (room === 'open') noteVisit('darkroom');
+  }, [room]);
+  useEffect(() => {
+    if (bookState === 'open') noteVisit('notebook');
+  }, [bookState]);
+  useEffect(() => {
+    if (colour) noteVisit('colour mode');
+  }, [colour]);
+  useEffect(() => {
+    if (pig) noteVisit('pig');
+  }, [pig]);
+  useEffect(() => {
+    if (concert) noteVisit('concert mode');
+  }, [concert]);
+  useEffect(() => {
+    if (sheet) noteVisit(`read “${THOUGHTS[sheet.index]?.title ?? sheet.index}”`);
+  }, [sheet?.index]); // eslint-disable-line react-hooks/exhaustive-deps
   const listOpenRef = useRef(listOpen);
   listOpenRef.current = listOpen;
   const unlockTimer = useRef<number | null>(null);
@@ -1209,6 +1234,7 @@ const DitherPiano: React.FC = () => {
       audios.current.set(song.id, a);
     }
     const audio = a;
+    noteVisit(`played ${song.title}`);
     setPlaying(true);
     setPlayed(true);
     if (!unlocked && unlockTimer.current === null) {
@@ -1757,6 +1783,7 @@ const DitherPiano: React.FC = () => {
   const strike = (midi: number) => {
     sceneRef.current?.pressKey(midi);
     if (playingRef.current) return;
+    noteVisit('played the keys');
     const m = lastMove.current;
     const speed = m ? m.v : 0;
     sound.play(midi, Math.min(0.95, 0.32 + speed * 0.22));
