@@ -3,7 +3,6 @@ import { buildColourWorld, ColourWorld } from './colourRoom';
 import { cushionGeometry, CushionShape, pipingGeometry, pipingPath } from './cushion';
 import { CARRIERS, createDandelion, FLIGHT_BACK, FLIGHT_END } from './dandelion';
 import { createNameDots, GlyphKey, SIGNATURE } from './nameDots';
-import { createRig, Levels, RIG_MID, RIG_TURN } from './rig';
 import type { IntroDots } from './sand';
 
 /* ──────────────────────────────────────────────────────────────────────────
@@ -98,14 +97,6 @@ export type PianoScene = {
   closeSheet: (onClosed?: () => void) => void;
   resetSheet: () => void;
   flyTo: (part: PartId | null, onDone?: () => void) => void;
-  /* the lead by the bass leg (rig.ts): is its plug under the pointer; hold it up over the floor under the pointer;
-     let go of it (true: it's in the stage box's socket) */
-  pickPlug: (clientX: number, clientY: number) => boolean;
-  dragPlug: (clientX: number, clientY: number) => void;
-  dropPlug: () => boolean;
-  /* the backline: the house light drops and it comes up out of the floor with the camera turning to it, its
-     speakers going with `levels`; off pops the plug out if it's still in, sinks it, and flies home */
-  setRig: (on: boolean, levels?: () => Levels) => void;
   dispose: () => void;
 };
 
@@ -1462,9 +1453,6 @@ export const createPianoScene = (
   dandelion.group.visible = false;
   pickables.push(dandelion.hit);
   scene.add(dandelion.group);
-  /* the lead, the stage box and the backline that comes up when the one's plugged into the other (rig.ts) */
-  const rig = createRig();
-  scene.add(rig.group, rig.light, rig.light.target);
   /* out in the meadow, the bare stalk is the way home: a soft blue halo round its head, slowly breathing, so it
      reads as something to press. It lights the moment the dandelion is blown on the stage, so the glow is there
      through the whole change into colour (on the stage it comes out in dots, a little stronger: uGain) */
@@ -1759,25 +1747,6 @@ export const createPianoScene = (
     const dist = narrow ? 5.3 : 3.05;
     const target = V(-0.08, narrow ? 0.88 : 0.86, -0.3);
     return { pos: new THREE.Vector3().setFromSphericalCoords(dist, pol, az).add(target), target, off: 0 };
-  };
-  /* the backline up: square on to it from a little above the desk, drifting slowly from side to side */
-  let rigOn = false;
-  let rigT0 = 0;
-  let rigRise = 0; // 0 under the boards .. 1 standing
-  let rigDim = 0; // how far the house light has dropped
-  let rigLevels: (() => Levels) | null = null;
-  const rigQuiet: Levels = { bass: 0, mid: 0, high: 0 };
-  const SPOT_FULL = spot.intensity;
-  const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-  const floorHit = new THREE.Vector3();
-  const rigView = (now: number): View => {
-    const sway = reduceMotion ? 0 : Math.sin((now - rigT0) / 7000) * 0.14;
-    const target = RIG_MID.clone();
-    return {
-      pos: new THREE.Vector3().setFromSphericalCoords(narrow ? 6.2 : 3.4, 1.4, RIG_TURN + sway).add(target),
-      target,
-      off: 0,
-    };
   };
   let hidden = false;
   /* a straight glide along the lens axis, curving in from wherever the camera was */
@@ -2199,13 +2168,7 @@ export const createPianoScene = (
       cur.target.copy(v.target);
       cur.off = 0;
     }
-    if (!tween && rigOn) {
-      const v = rigView(now);
-      cur.pos.copy(v.pos);
-      cur.target.copy(v.target);
-      cur.off = 0;
-    }
-    if (!tween && resting === null && !intro && !concert && !rigOn && !pigMode) {
+    if (!tween && resting === null && !intro && !concert && !pigMode) {
       const k = reduceMotion ? 1 : 0.18;
       orbit.az += (orbitGoal.az - orbit.az) * k;
       orbit.pol += (orbitGoal.pol - orbit.pol) * k;
@@ -2222,7 +2185,7 @@ export const createPianoScene = (
     /* Before exploring, zooming out reveals the flower. After returning from a section it also grows at the
        home distance. Keep it out of overhead views; in the meadow the bare stalk stays up wherever we go. */
     const tNow = performance.now();
-    const free = !tween && resting === null && !intro && !concert && !rigOn && !rigRise && !bookMode;
+    const free = !tween && resting === null && !intro && !concert && !bookMode;
     const dandWant =
       colourOn || shift ? 1 : free ? (dandExplored ? 1 : smooth(orbit.dist, distMax() * 0.84, distMax() * 0.97)) * smooth(orbit.pol, 0.7, 0.9) : 0;
     dandVis += (dandWant - dandVis) * (reduceMotion ? 1 : Math.min(1, dt * (dandWant > dandVis ? 1.7 : 3)));
@@ -2310,19 +2273,7 @@ export const createPianoScene = (
     ditherMat.uniforms.wave.value = wave;
     ditherMat.uniforms.grainSeed.value = (frameNo % 97) * 13.7;
 
-    /* the backline: the house light drops first, then it comes up (after a beat) under its own; going, it sinks
-       first and the house light comes back as it goes under */
-    const rigWas = rigRise;
-    if (rigOn && now - rigT0 > 450) rigRise = Math.min(1, rigRise + (reduceMotion ? 1 : dt / 2.1));
-    if (!rigOn) rigRise = Math.max(0, rigRise - (reduceMotion ? 1 : dt / 1.2));
-    rigDim += ((rigOn ? 1 : rigRise) - rigDim) * (reduceMotion ? 1 : Math.min(1, dt * 3));
-    if (rigDim < 0.001) rigDim = 0;
-    if (rigDim > 0 || rigWas > 0) spot.intensity = SPOT_FULL * (1 - 0.8 * rigDim);
-    rig.update(now, rigRise, rigOn && rigLevels ? rigLevels() : rigQuiet);
-
-    const goal = rigOn || rigRise > 0
-      ? { pt: RIG_MID, r: 0.5, s: 0.45 }
-      : sheetMode
+    const goal = sheetMode
       ? { pt: sheetMid, r: 0.6, s: 0.2 }
       : pigMode
       ? { pt: pigMid(), r: 0.4, s: 0.5 }
@@ -2589,12 +2540,12 @@ export const createPianoScene = (
       hovered = part;
     },
     orbitBy(dAz, dPol) {
-      if (resting || tween || pigMode || rigOn) return;
+      if (resting || tween || pigMode) return;
       orbitGoal.az += dAz;
       orbitGoal.pol = clamp(orbitGoal.pol + dPol, POLAR_MIN, POLAR_MAX);
     },
     zoomBy(factor) {
-      if (resting || tween || pigMode || rigOn) return;
+      if (resting || tween || pigMode) return;
       orbitGoal.dist = clamp(orbitGoal.dist * factor, DIST_MIN, distMax());
     },
     resetView() {
@@ -2630,37 +2581,6 @@ export const createPianoScene = (
     },
     setRole(index) {
       roleHot = index;
-    },
-    pickPlug(clientX, clientY) {
-      if (colourOn || shift || hidden) return false;
-      const rect = canvas.getBoundingClientRect();
-      ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
-      raycaster.setFromCamera(ndc, camera);
-      return raycaster.intersectObject(rig.hit, false).length > 0;
-    },
-    dragPlug(clientX, clientY) {
-      const rect = canvas.getBoundingClientRect();
-      ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
-      raycaster.setFromCamera(ndc, camera);
-      if (raycaster.ray.intersectPlane(floorPlane, floorHit)) rig.holdAt(floorHit);
-    },
-    dropPlug() {
-      return rig.letGo();
-    },
-    setRig(on, levels) {
-      if (on === rigOn) return;
-      rigOn = on;
-      const now = performance.now();
-      if (on) {
-        rigLevels = levels ?? null;
-        rigT0 = now;
-        flyView(rigView(now + 2000), undefined, 2000);
-      } else {
-        rigLevels = null;
-        rig.popOut();
-        orbit = { ...orbitGoal };
-        flyView(homeView(), undefined, 1500);
-      }
     },
     setSocial(kind) {
       socialHot = kind;

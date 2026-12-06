@@ -4,7 +4,6 @@ import { developPhoto, STILL } from './dither';
 import { GALLERY, Photo } from './gallery';
 import { BookContext, dissolve, INDEX_ROOM, layoutNotebook, NotebookIndex, NotebookPageView, quadTransform, setDotMask } from './Notebook';
 import { OFF_KEYS } from './offKeys';
-import { ALBUM, createDeck, TRACKS } from './octane';
 import { createPianoSound } from './pianoSound';
 import { playSand, SandRun } from './sand';
 import { counterDigits, useVisitor } from './visitor';
@@ -754,16 +753,6 @@ const DitherPiano: React.FC = () => {
   const lastMidi = useRef<number | null>(null);
   /* the piano's voice: keys sound as the pointer runs over them, unless a song is playing or it's muted */
   const sound = useMemo(() => createPianoSound(), []);
-  /* the rig (rig.ts): the lead's plug pushed into the stage box brings up the backline and plays Octane through it
-     (octane.ts); pulling it out, or Esc, puts it all away */
-  const [rig, setRig] = useState(false);
-  const rigRef = useRef(false);
-  rigRef.current = rig;
-  const [trackAt, setTrackAt] = useState<number | null>(null);
-  const deck = useMemo(() => createDeck(setTrackAt), []);
-  useEffect(() => () => deck.stop(), [deck]);
-  const plugDrag = useRef(false);
-  const [plugHover, setPlugHover] = useState(false);
   const [muted, setMuted] = useState(() => {
     try {
       return window.localStorage.getItem('jc-muted') === '1';
@@ -787,13 +776,12 @@ const DitherPiano: React.FC = () => {
   playingRef.current = playing;
   useEffect(() => {
     sound.setMuted(muted);
-    deck.setMuted(muted);
     try {
       window.localStorage.setItem('jc-muted', muted ? '1' : '0');
     } catch {
       /* fine: it just won't be remembered */
     }
-  }, [muted, sound, deck]);
+  }, [muted, sound]);
   /* audio may only start from a click, tap or key press */
   useEffect(() => {
     const wake = () => sound.unlock();
@@ -1835,49 +1823,9 @@ const DitherPiano: React.FC = () => {
     return () => canvas.removeEventListener('wheel', onWheel);
   }, []);
 
-  /* the plug's gone into the stage box: whatever's playing stops, and the album comes up with the rig */
-  const plugIn = () => {
-    if (playingRef.current) pauseSong();
-    setListOpen(false);
-    hoverPart(null);
-    deck.start();
-    setRig(true);
-    sceneRef.current?.setRig(true, deck.levels);
-    noteVisit('plugged in the rig');
-  };
-
-  const unplug = useCallback(() => {
-    if (!rigRef.current) return;
-    deck.stop();
-    if (!STILL) {
-      labelsIn.current = performance.now() + 1300; // once the rig's under and the camera's most of the way home
-      labelsPace.current = 1;
-    }
-    setRig(false);
-    setPlugHover(false);
-    sceneRef.current?.setRig(false);
-  }, [deck]);
-
-  useEffect(() => {
-    if (!rig) return undefined;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') unplug();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [rig, unplug]);
-
   const onPointerDown = (e: React.PointerEvent) => {
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (phase !== 'home') return;
-    /* the plug: picked up, it follows the pointer over the floor instead of the view turning */
-    if (!pig && pointers.current.size === 1 && sceneRef.current?.pickPlug(e.clientX, e.clientY)) {
-      (e.target as Element).setPointerCapture?.(e.pointerId);
-      plugDrag.current = true;
-      drag.current = { x: e.clientX, y: e.clientY, moved: false };
-      return;
-    }
-    if (rig) return;
     (e.target as Element).setPointerCapture?.(e.pointerId);
     drag.current = { x: e.clientX, y: e.clientY, moved: false };
     if (pointers.current.size === 2) {
@@ -1889,12 +1837,6 @@ const DitherPiano: React.FC = () => {
   const endPointer = (e: React.PointerEvent) => {
     pointers.current.delete(e.pointerId);
     if (pointers.current.size < 2) pinch.current = null;
-    if (plugDrag.current && pointers.current.size === 0) {
-      plugDrag.current = false;
-      const home = sceneRef.current?.dropPlug() ?? false;
-      if (home && !rigRef.current) plugIn();
-      else if (!home && rigRef.current) unplug();
-    }
     if (pointers.current.size === 0 && drag.current) {
       suppressClick.current = drag.current.moved;
       drag.current = null;
@@ -1926,21 +1868,6 @@ const DitherPiano: React.FC = () => {
     lastMove.current = { x: e.clientX, y: e.clientY, t, v: lm ? lm.v * 0.5 + v * 0.5 : v };
     const prev = pointers.current.get(e.pointerId);
     if (prev) pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (plugDrag.current && drag.current) {
-      if (!drag.current.moved && Math.hypot(e.clientX - drag.current.x, e.clientY - drag.current.y) > 3) {
-        drag.current.moved = true;
-        setDragging(true);
-        hoverPart(null);
-      }
-      if (drag.current.moved) scene.dragPlug(e.clientX, e.clientY);
-      return;
-    }
-    /* with the rig up, the plug's the only thing on the stage to take hold of */
-    if (rig) {
-      const over = scene.pickPlug(e.clientX, e.clientY);
-      if (over !== plugHover) setPlugHover(over);
-      return;
-    }
     /* the about page sits over the keyboard: run a finger along it */
     if (phase === 'open' && active === 'about' && e.pointerType === 'mouse') {
       hoverKeys(scene.pick(e.clientX, e.clientY).midi);
@@ -1977,8 +1904,6 @@ const DitherPiano: React.FC = () => {
     }
     if (pig) return;
     const { part, midi, dandelion, pig: onPig } = scene.pick(e.clientX, e.clientY);
-    const overPlug = phase === 'home' && scene.pickPlug(e.clientX, e.clientY);
-    if (overPlug !== plugHover) setPlugHover(overPlug);
     if (dandelion !== dandelionHover) setDandelionHover(dandelion);
     if (onPig !== pigHover) setPigHover(onPig);
     if (part !== hover) hoverPart(part);
@@ -1999,7 +1924,6 @@ const DitherPiano: React.FC = () => {
       suppressClick.current = false;
       return;
     }
-    if (rig) return;
     if (phase === 'open') {
       if (room !== 'closed') return;
       /* reading a thought: clicking anywhere off the page puts it back */
@@ -2037,7 +1961,7 @@ const DitherPiano: React.FC = () => {
   const shown = phase === 'open';
   const benchOn = active === 'off' && phase === 'open' && room === 'closed' && bookState === 'closed';
   const camOn = benchOn;
-  const dandOn = dandUp && phase === 'home' && !pig && !rig && !colour && !turning && intro === 'off';
+  const dandOn = dandUp && phase === 'home' && !pig && !colour && !turning && intro === 'off';
   const pagesShown = (bookState === 'open' || bookState === 'turning' || bookState === 'closing') && !!layout && pendingEntry === null;
 
   /* what each page shows. Mid-turn: the page underneath is already the destination, and the sheet in the air
@@ -2074,7 +1998,7 @@ const DitherPiano: React.FC = () => {
     <div
       className={`onebit phase-${phase}${narrow ? ' is-narrow' : ''}${hover ? ' has-hover' : ''}${
         intro === 'playing' ? ' is-intro' : intro === 'lit' ? ' is-lit' : ''
-      }${concert ? ' is-concert' : ''}${rig ? ' is-rig' : ''}${colour ? ' is-colour' : ''}${turning ? ' is-turning' : ''}${sheet ? ' has-sheet' : ''}${pig ? ' is-pig' : ''}${
+      }${concert ? ' is-concert' : ''}${colour ? ' is-colour' : ''}${turning ? ' is-turning' : ''}${sheet ? ' has-sheet' : ''}${pig ? ' is-pig' : ''}${
         narrow && bookState !== 'closed' ? ' has-book' : ''
       }`}
     >
@@ -2084,13 +2008,7 @@ const DitherPiano: React.FC = () => {
         style={{
           cursor: dragging
             ? 'grabbing'
-            : rig
-              ? plugHover
-                ? 'grab'
-                : 'default'
-              : plugHover
-                ? 'grab'
-                : pig
+            : pig
               ? 'grab'
               : hover || camHover || bookHover || ((dandelionHover || pigHover) && phase === 'home')
                 ? 'pointer'
@@ -2281,7 +2199,7 @@ const DitherPiano: React.FC = () => {
 
       {/* whose piano this is, in the corner of the overview (the hidden page above already says it for screen readers) */}
       <div
-        className={`nameplate${phase === 'home' && intro !== 'playing' && !concert && !rig && !pig && room === 'closed' ? ' is-shown' : ''}`}
+        className={`nameplate${phase === 'home' && intro !== 'playing' && !concert && !pig && room === 'closed' ? ' is-shown' : ''}`}
         aria-hidden="true"
       >
         <span className="nameplate-name">
@@ -2290,7 +2208,7 @@ const DitherPiano: React.FC = () => {
         <span className="nameplate-role">final-year cs @ nus</span>
       </div>
 
-      <div className={`play-note${phase === 'home' && !played && !rig && intro === 'off' ? ' is-shown' : ''}`} aria-hidden="true">
+      <div className={`play-note${phase === 'home' && !played && intro === 'off' ? ' is-shown' : ''}`} aria-hidden="true">
         <span>curr fav</span>
         <svg width="44" height="40" viewBox="0 0 44 40">
           <path className="play-note-line" d="M1 8 C 22 6, 34 14, 34 33" />
@@ -2307,30 +2225,6 @@ const DitherPiano: React.FC = () => {
           role="button"
           tabIndex={-1}
         />
-      )}
-
-      {rig && (
-        <div className="rig-deck" role="group" aria-label={`${ALBUM.title} by ${ALBUM.by}`}>
-          <span className="rig-fig">
-            {ALBUM.title} · {ALBUM.by}
-          </span>
-          <span className="rig-row">
-            <button type="button" onClick={() => deck.skip(-1)} aria-label="Previous track">
-              ‹
-            </button>
-            <span className="rig-track" aria-live="polite">
-              {trackAt === null
-                ? '—'
-                : `${String(trackAt + 1).padStart(2, '0')} ${TRACKS[trackAt].title}${TRACKS[trackAt].with ? ` w/ ${TRACKS[trackAt].with}` : ''}`}
-            </span>
-            <button type="button" onClick={() => deck.skip(1)} aria-label="Next track">
-              ›
-            </button>
-          </span>
-          <button type="button" className="rig-out" onClick={unplug}>
-            pull the plug
-          </button>
-        </div>
       )}
 
       {/* bottom right: concert mode (while a song plays), then the setlist's tab, then the song button; the setlist stacks up from them */}
