@@ -13,6 +13,10 @@
      { action: 'draft', kind, rev, base, items }  → { rev, at }, or 409 { draft } if another device got there first
      { action: 'history', kind }              → { versions: [{ at, items }] }, newest first
      { action: 'upload', name, type, data }   → { url }      data: the image, base64
+     { action: 'visits', day? }               → { days: [{ day, label, n }], day, summary, visits }
+                                                the last 60 days newest first, and one day's visits
+                                                (today's if none is asked for), put into words as the
+                                                daily email does (api/_visits.js)
 
    A draft is what's being written in /admin and isn't on the site yet,
    synced a moment after each pause in typing so any device can pick it up.
@@ -26,7 +30,8 @@
    ────────────────────────────────────────────────────────────────────────── */
 
 const crypto = require('crypto');
-const { redis, KINDS, contentKey, historyKey, draftKey, parse } = require('./_store');
+const { redis, pipeline, KINDS, contentKey, historyKey, draftKey, parse, dayOf, visitsKey } = require('./_store');
+const { visitsOn, summaryOf, linesOf, dateLabel } = require('./_visits');
 
 const DAY = 24 * 60 * 60 * 1000;
 const sha = (s) => crypto.createHash('sha256').update(s).digest();
@@ -99,6 +104,20 @@ module.exports = async (req, res) => {
 
     const auth = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
     if (!tokenOk(auth)) return res.status(401).json({ error: 'signed out' });
+
+    if (body.action === 'visits') {
+      const today = dayOf(Date.now());
+      const days = Array.from({ length: 60 }, (_, i) => dayOf(Date.now() - i * DAY));
+      const counts = await pipeline(days.map((d) => ['HLEN', visitsKey(d)]));
+      const day = days.includes(body.day) ? body.day : today;
+      const visits = await visitsOn(day);
+      return res.status(200).json({
+        days: days.map((d, i) => ({ day: d, label: d === today ? 'today' : dateLabel(d), n: Number(counts[i]) || 0 })),
+        day,
+        summary: visits.length ? summaryOf(visits) : [],
+        visits: visits.map((v) => ({ ...linesOf(v), at: v.at, before: v.before || 0 })).reverse(),
+      });
+    }
 
     if (body.action === 'drafts') {
       const raw = await redis('MGET', ...KINDS.map(draftKey));

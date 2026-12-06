@@ -44,6 +44,22 @@ const redis = async (...command) => {
   return body.result;
 };
 
+/* several commands in one trip, e.g. pipeline([['HLEN', 'a'], ['HLEN', 'b']]) → their results in order */
+const pipeline = async (commands) => {
+  const { url, token } = storeAddress();
+  if (!url || !token) throw Object.assign(new Error('store not connected'), { status: 503 });
+  const r = await fetch(`${url.replace(/\/$/, '')}/pipeline`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(commands),
+  });
+  if (!r.ok) throw new Error(`store answered ${r.status}`);
+  return (await r.json()).map((x) => {
+    if (x.error) throw new Error(x.error);
+    return x.result;
+  });
+};
+
 const KINDS = ['thoughts', 'offKeys'];
 const contentKey = (kind) => `content:${kind}`;
 const historyKey = (kind) => `content:history:${kind}`;
@@ -62,4 +78,4 @@ const parse = (raw) => {
   }
 };
 
-module.exports = { fromEnv, redis, KINDS, contentKey, historyKey, draftKey, parse, dayOf, visitsKey };
+module.exports = { fromEnv, redis, pipeline, KINDS, contentKey, historyKey, draftKey, parse, dayOf, visitsKey };

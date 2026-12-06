@@ -187,10 +187,95 @@ const Field: React.FC<{ label: string; hint?: string; children: React.ReactNode 
   </label>
 );
 
+/* ── who's visited: a day at a time, newest first, as the daily email tells it (api/_visits.js) ── */
+type VisitDay = { day: string; label: string; n: number };
+type VisitRow = { head: string; meta: string; did: string; at: number };
+type VisitsAnswer = { days: VisitDay[]; day: string; summary: [string, string][]; visits: VisitRow[] };
+
+const Visitors: React.FC<{ token: string; onSignedOut: () => void }> = ({ token, onSignedOut }) => {
+  const [day, setDay] = useState<string | null>(null);
+  const [got, setGot] = useState<VisitsAnswer | null>(null);
+  const [err, setErr] = useState('');
+  const [loading, setLoading] = useState(false);
+  const load = useCallback(
+    async (d: string | null) => {
+      setLoading(true);
+      try {
+        setGot(await call(token, { action: 'visits', ...(d ? { day: d } : {}) }));
+        setErr('');
+      } catch (x) {
+        if (x instanceof SignedOut) onSignedOut();
+        else setErr((x as Error).message);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [token, onSignedOut],
+  );
+  useEffect(() => {
+    load(day);
+  }, [day, load]);
+
+  const shown = got ? got.days.filter((d) => d.n > 0 || d.label === 'today' || d.day === got.day) : [];
+  const label = got?.days.find((d) => d.day === got.day)?.label ?? '';
+  return (
+    <div className="adm-main is-visits">
+      <aside className="adm-list">
+        <button type="button" className="adm-btn" onClick={() => load(day)} disabled={loading}>
+          {loading ? 'loading…' : 'refresh'}
+        </button>
+        <ol>
+          {shown.map((d) => (
+            <li key={d.day}>
+              <button type="button" className={got?.day === d.day ? 'is-on' : ''} onClick={() => setDay(d.day)}>
+                <b>{d.label}</b>
+                <span>
+                  {d.n} visit{d.n === 1 ? '' : 's'}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+        <p className="adm-note">by singapore time · kept 60 days · your own browsers aren’t counted</p>
+      </aside>
+      <section className="adm-visits">
+        {err && <p className="adm-status is-bad">{err}</p>}
+        {got && (
+          <>
+            <h2>{label}</h2>
+            {got.summary.length ? (
+              <dl className="adm-summary">
+                {got.summary.map(([k, v]) => (
+                  <React.Fragment key={k}>
+                    <dt>{k.toLowerCase()}</dt>
+                    <dd>{v}</dd>
+                  </React.Fragment>
+                ))}
+              </dl>
+            ) : (
+              <p className="adm-note">{label === 'today' ? 'no visitors yet today' : 'no visitors that day'}</p>
+            )}
+            <ol className="adm-visit-list">
+              {got.visits.map((v) => (
+                <li key={`${v.at}${v.head}`}>
+                  <p>{v.head}</p>
+                  <p className="adm-note">{v.meta}</p>
+                  <p>{v.did}</p>
+                </li>
+              ))}
+            </ol>
+          </>
+        )}
+      </section>
+    </div>
+  );
+};
+
 /* ── the page ── */
 const Admin: React.FC = () => {
   const [token, setToken] = useState<string | null>(readToken);
   const [kind, setKind] = useState<Kind>('thoughts');
+  const [visits, setVisits] = useState(false); // the visitors tab, instead of writing
   const [saved, setSaved] = useState<Lists | null>(null);
   const [draft, setDraft] = useState<Lists | null>(null);
   const [pick, setPick] = useState<Record<Kind, number>>({ thoughts: 0, offKeys: 0 });
@@ -526,9 +611,10 @@ const Admin: React.FC = () => {
             <button
               key={k}
               type="button"
-              className={`adm-tab${kind === k ? ' is-on' : ''}`}
+              className={`adm-tab${kind === k && !visits ? ' is-on' : ''}`}
               onClick={() => {
                 setKind(k);
+                setVisits(false);
                 setHistory(null);
               }}
             >
@@ -536,6 +622,9 @@ const Admin: React.FC = () => {
               {dirty[k] && <i className="adm-dot" title="not published yet" />}
             </button>
           ))}
+          <button type="button" className={`adm-tab${visits ? ' is-on' : ''}`} onClick={() => setVisits(true)}>
+            visitors
+          </button>
         </nav>
         <span className="adm-grow" />
         <a className="adm-link" href="/" target="_blank" rel="noreferrer">
@@ -546,7 +635,8 @@ const Admin: React.FC = () => {
         </button>
       </header>
 
-      <div className="adm-main">
+      {visits && <Visitors token={token} onSignedOut={signOut} />}
+      <div className="adm-main" hidden={visits}>
         {/* the list */}
         <aside className="adm-list">
           <button type="button" className="adm-btn" onClick={add}>
@@ -726,8 +816,9 @@ a: something else
         </section>
       </div>
 
+
       {/* publishing */}
-      <footer className="adm-bar">
+      <footer className="adm-bar" hidden={visits}>
         {sync[kind]?.state === 'conflict' ? (
           <>
             <p className="adm-status is-bad">this draft was changed on another device{sync[kind]?.theirs ? ` (${when(sync[kind]?.theirs?.at ?? '')})` : ''}</p>

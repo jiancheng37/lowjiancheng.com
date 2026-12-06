@@ -177,3 +177,18 @@
 
 /* where the draft is: synced to the store, syncing, or only on this device */
 .adm-sync { font-size: 11px; opacity: 0.6; white-space: nowrap; }
+
+/* who's visited: the days down the side, a day's visits beside them. The writing stays where it was, hidden */
+.adm [hidden] { display: none !important; }
+.adm-main.is-visits { grid-template-columns: 240px minmax(0, 1fr); }
+.adm-visits { display: flex; flex-direction: column; gap: 16px; min-width: 0; max-width: 820px; }
+.adm-visits h2 { margin: 0; font-family: var(--display); font-size: 26px; font-weight: 400; }
+.adm-summary { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; }
+.adm-summary dt { opacity: 0.6; }
+.adm-summary dd { margin: 0; }
+.adm-visit-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.adm-visit-list li { display: flex; flex-direction: column; gap: 2px; padding: 10px 0; border-top: 1px solid var(--paper); }
+.adm-visit-list p { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .adm-main.is-visits { grid-template-columns: minmax(0, 1fr); }
+}

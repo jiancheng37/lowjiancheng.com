@@ -16,80 +16,11 @@
    ?day=YYYY-MM-DD sends that day's again.
    ────────────────────────────────────────────────────────────────────────── */
 
-const { redis, parse, dayOf, visitsKey } = require('./_store');
+const { redis, dayOf } = require('./_store');
+const { visitsOn, summaryOf, linesOf, dateLabel } = require('./_visits');
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-
-const countryName = (code) => {
-  if (!code) return '';
-  try {
-    return new Intl.DisplayNames(['en'], { type: 'region' }).of(code) || code;
-  } catch {
-    return code;
-  }
-};
-
-const placeOf = (v) => {
-  const country = countryName(v.country);
-  if (!country) return 'somewhere unknown';
-  return v.city && v.city !== country ? `${v.city}, ${country}` : country;
-};
-
-/* where they came from, by name: "LinkedIn", "google.com", or "direct" for a typed or app-opened link */
-const sourceOf = (from) => {
-  if (!from) return 'direct';
-  let host = from;
-  try {
-    host = new URL(from).host || from;
-  } catch {
-    /* keep it as is */
-  }
-  host = host.replace(/^www\./, '');
-  if (/linkedin\.com$|lnkd\.in$|com\.linkedin/.test(host)) return 'LinkedIn';
-  if (/(^|\.)google\./.test(host)) return 'Google';
-  if (/github\.com$/.test(host)) return 'GitHub';
-  if (/(^|\.)(t\.co|twitter\.com|x\.com)$/.test(host)) return 'X';
-  if (/instagram\.com$/.test(host)) return 'Instagram';
-  if (/facebook\.com$/.test(host)) return 'Facebook';
-  if (/bing\.com$/.test(host)) return 'Bing';
-  return host;
-};
-
-const timeOf = (ms) =>
-  new Date(ms).toLocaleTimeString('en-SG', { timeZone: 'Asia/Singapore', hour: 'numeric', minute: '2-digit' }).toLowerCase();
-
-const lengthOf = (secs) => {
-  if (!secs) return 'under 1s';
-  if (secs < 60) return `${secs}s`;
-  const m = Math.floor(secs / 60);
-  if (m < 60) return `${m}m ${String(secs % 60).padStart(2, '0')}s`;
-  return `${Math.floor(m / 60)}h ${m % 60}m`;
-};
-
-const ordinal = (n) => {
-  const s = ['th', 'st', 'nd', 'rd'];
-  const v = n % 100;
-  return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
-};
-
-/* "LinkedIn 3 · direct 2 · Google 1" */
-const tally = (list) => {
-  const counts = new Map();
-  list.filter(Boolean).forEach((x) => counts.set(x, (counts.get(x) || 0) + 1));
-  return [...counts.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .map(([k, n]) => `${k} ${n}`)
-    .join(' · ');
-};
-
-const dateLabel = (day) =>
-  new Date(`${day}T12:00:00+08:00`).toLocaleDateString('en-SG', {
-    timeZone: 'Asia/Singapore',
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-  });
 
 const compose = (day, visits) => {
   const label = dateLabel(day);
@@ -101,28 +32,8 @@ const compose = (day, visits) => {
       html: `<p style="font-family:Georgia,serif">No one visited lowjiancheng.com on ${esc(label)}.</p>`,
     };
   }
-  const fresh = visits.filter((v) => !v.before).length;
-  const times = visits.map((v) => v.secs || 0).sort((a, b) => a - b);
-  const median = times[Math.floor((times.length - 1) / 2)];
-  const summary = [
-    ['Visits', `${n} (${fresh} new, ${n - fresh} returning) · typical stay ${lengthOf(median)}`],
-    ['From', tally(visits.map((v) => sourceOf(v.from)))],
-    ['Where', tally(visits.map((v) => countryName(v.country) || 'unknown'))],
-    ['Opened', tally(visits.flatMap((v) => (v.did || []).filter((d) => !/^(read|played|followed) /.test(d)))) || 'nothing'],
-  ];
-  const rows = visits.map((v) => {
-    const head = [timeOf(v.at), placeOf(v), v.network, v.device].filter(Boolean).join(' · ');
-    const meta = [
-      `from ${sourceOf(v.from)}`,
-      `stayed ${lengthOf(v.secs)}`,
-      v.before ? `${ordinal(v.before + 1)} visit` : 'first visit',
-      v.landing && v.landing !== '/' ? `landed on ${v.landing}` : '',
-    ]
-      .filter(Boolean)
-      .join(' · ');
-    const did = (v.did || []).length ? v.did.join(', ') : 'just looked';
-    return { head, meta, did };
-  });
+  const summary = summaryOf(visits);
+  const rows = visits.map(linesOf);
 
   const text = [
     `${n} visitor${n === 1 ? '' : 's'} on ${label}`,
@@ -170,13 +81,7 @@ module.exports = async (req, res) => {
     if (scheduled && (await redis('SET', sentKey, '1', 'NX', 'EX', '604800')) !== 'OK') {
       return res.status(200).json({ ok: true, skipped: 'already sent' });
     }
-    const flat = (await redis('HGETALL', visitsKey(day))) || [];
-    const visits = [];
-    for (let i = 1; i < flat.length; i += 2) {
-      const v = parse(flat[i]);
-      if (v && v.at) visits.push(v);
-    }
-    visits.sort((a, b) => a.at - b.at);
+    const visits = await visitsOn(day);
     const mail = compose(day, visits);
     const r = await fetch('https://api.resend.com/emails', {
       method: 'POST',
