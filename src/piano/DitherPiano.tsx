@@ -23,7 +23,7 @@ type Section = { id: PartId; label: string; file: string; part: string };
 
 const SECTIONS: Section[] = [
   { id: 'about', label: 'about me', file: 'keys.midi', part: 'the keys' },
-  { id: 'name', label: 'the name', file: 'lid.sig', part: 'the lid' },
+  { id: 'name', label: 'behind the name', file: 'lid.sig', part: 'the lid' },
   { id: 'work', label: "where i've been", file: 'strings.log', part: 'the strings' },
   { id: 'thoughts', label: 'thoughts', file: 'desk.txt', part: 'the music desk' },
   { id: 'off', label: 'off the keys', file: 'bench.jpg', part: 'the bench' },
@@ -67,6 +67,8 @@ const SONGS: Song[] = [
 const songUrl = (id: string, ext: 'mp3' | 'json') => `${process.env.PUBLIC_URL}/song/${id}.${ext}`;
 const songById = (id: string) => SONGS.find((s) => s.id === id) ?? SONGS[0];
 const SETLIST_KEY = 'jc-setlist';
+/* set once the dandelion's been blown into colour: its "?" has done its job and doesn't come back */
+const WISHED_KEY = 'jc-wished';
 const SETLIST_DELAY = 4000; // how long blue plays before the rest of the setlist turns up
 
 const PlayIcon: React.FC<{ paused?: boolean }> = ({ paused }) => (
@@ -810,6 +812,13 @@ const DitherPiano: React.FC = () => {
   const [dandelionHover, setDandelionHover] = useState(false);
   /* its label, like the camera's: up once it's grown on the stage (the frame loop says when), drawn in from then */
   const [dandUp, setDandUp] = useState(false);
+  const [wished, setWished] = useState(() => {
+    try {
+      return !!window.localStorage.getItem(WISHED_KEY);
+    } catch {
+      return false;
+    }
+  });
   const dandUpRef = useRef(false);
   const dandIn = useRef<number | null>(null);
   const dandSpot = useRef<DandSpot | null>(null);
@@ -1915,6 +1924,14 @@ const DitherPiano: React.FC = () => {
     sceneRef.current?.blowDandelion((on) => {
       setTurning(true);
       setColour(on);
+      if (on) {
+        setWished(true);
+        try {
+          window.localStorage.setItem(WISHED_KEY, '1');
+        } catch {
+          /* private window: it just stays gone for this visit */
+        }
+      }
       window.setTimeout(() => setTurning(false), 1200);
     });
   };
@@ -1961,7 +1978,7 @@ const DitherPiano: React.FC = () => {
   const shown = phase === 'open';
   const benchOn = active === 'off' && phase === 'open' && room === 'closed' && bookState === 'closed';
   const camOn = benchOn;
-  const dandOn = dandUp && phase === 'home' && !pig && !colour && !turning && intro === 'off';
+  const dandOn = dandUp && !wished && phase === 'home' && !pig && !colour && !turning && intro === 'off';
   const pagesShown = (bookState === 'open' || bookState === 'turning' || bookState === 'closing') && !!layout && pendingEntry === null;
 
   /* what each page shows. Mid-turn: the page underneath is already the destination, and the sheet in the air
@@ -2092,9 +2109,9 @@ const DitherPiano: React.FC = () => {
           onPointerEnter={() => setDandelionHover(true)}
           onPointerLeave={() => setDandelionHover(false)}
           tabIndex={dandOn ? 0 : -1}
+          aria-label="make a wish"
         >
-          <span className="tag-fig">dandelion.wsh</span>
-          <span className="tag-label">make a wish</span>
+          <span className="tag-label">?</span>
         </button>
       </div>
 
