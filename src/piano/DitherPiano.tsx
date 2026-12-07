@@ -23,7 +23,7 @@ type Section = { id: PartId; label: string; file: string; part: string };
 
 const SECTIONS: Section[] = [
   { id: 'about', label: 'about me', file: 'keys.midi', part: 'the keys' },
-  { id: 'name', label: 'behind the name', file: 'lid.sig', part: 'the lid' },
+  { id: 'name', label: 'the name', file: 'lid.sig', part: 'the lid' },
   { id: 'work', label: "where i've been", file: 'strings.log', part: 'the strings' },
   { id: 'thoughts', label: 'thoughts', file: 'desk.txt', part: 'the music desk' },
   { id: 'off', label: 'off the keys', file: 'bench.jpg', part: 'the bench' },
@@ -716,7 +716,6 @@ type Phase = 'home' | 'flying' | 'open' | 'closing';
 type Room = 'closed' | 'entering' | 'open' | 'leaving' | 'returning';
 type DandSpot = 'below' | 'above' | 'right' | 'left'; // where the dandelion's label sits, round its head
 type BookState = 'closed' | 'opening' | 'open' | 'turning' | 'closing';
-type Box = { x: number; y: number; w: number; h: number };
 
 /* the intro plays on every arrival at the overview (not on a link straight into a section), and never for people
    who've asked for less motion */
@@ -893,9 +892,6 @@ const DitherPiano: React.FC = () => {
   const readingRef = useRef<HTMLElement>(null);
   const landedRef = useRef(0);
   const leafSideRef = useRef<'front' | 'back' | null>(null);
-  const bookTagRef = useRef<HTMLButtonElement>(null);
-  const bookLineRef = useRef<SVGLineElement>(null);
-  const bookDotRef = useRef<SVGRectElement>(null);
   const [dragging, setDragging] = useState(false);
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -1052,7 +1048,7 @@ const DitherPiano: React.FC = () => {
         }
       });
       /* the bench close-up's labels: undrawn while they're off, then drawn in from the moment they come on */
-      const benchUp = !!bookTagRef.current?.parentElement?.classList.contains('is-on');
+      const benchUp = !!camTagRef.current?.parentElement?.classList.contains('is-on');
       if (!benchUp) calloutsIn.current = null;
       else if (calloutsIn.current === null) calloutsIn.current = STILL ? -Infinity : now + CALLOUT_DELAY;
       const calloutAt = (k: number) =>
@@ -1098,32 +1094,15 @@ const DitherPiano: React.FC = () => {
       /* 3. the camera's own label, which only shows on the bench close-up */
       const c = info.camera;
       const camTag = camTagRef.current;
-      let camBox: Box | null = null;
       if (camTag) {
         const { w: tw, h: th } = sizeOf(camTag);
         const tx = snap(Math.min(window.innerWidth - tw - 12, Math.max(12, c.x + (n ? -tw / 2 : -tw - 36))));
         const ty = snap(Math.max(16, c.y - th - (n ? 44 : 78)));
         camTag.style.transform = `translate(${tx}px, ${ty}px)`;
-        camBox = { x: tx, y: ty, w: tw, h: th };
         const ex = n ? tx + tw / 2 : tx + tw - 14;
-        drawCallout('camera', calloutAt(1), camTag, tw, camLineRef.current, camDotRef.current, c, { x: ex, y: ty + th });
+        drawCallout('camera', calloutAt(0), camTag, tw, camLineRef.current, camDotRef.current, c, { x: ex, y: ty + th });
       }
-      /* 4. the notebook's label, kept clear of the camera's */
-      const b = info.notebook;
-      const bookTag = bookTagRef.current;
-      if (bookTag) {
-        const { w: tw, h: th } = sizeOf(bookTag);
-        const tx = snap(Math.min(window.innerWidth - tw - 12, Math.max(12, b.x + (n ? -tw / 2 : -tw - 30))));
-        let ty = snap(Math.max(16, b.y - th - (n ? 40 : 66)));
-        const cb = camBox as Box | null;
-        if (cb && tx < cb.x + cb.w + 8 && cb.x < tx + tw + 8 && ty < cb.y + cb.h + 8 && cb.y < ty + th + 8) {
-          ty = snap(Math.max(16, cb.y - th - 10));
-        }
-        bookTag.style.transform = `translate(${tx}px, ${ty}px)`;
-        const ex = n ? tx + tw / 2 : tx + tw - 14;
-        drawCallout('notebook', calloutAt(0), bookTag, tw, bookLineRef.current, bookDotRef.current, b, { x: ex, y: ty + th });
-      }
-      /* 5. the dandelion's label, once it's grown on the stage: what blowing it does is left to find out */
+      /* 4. the dandelion's label, once it's grown on the stage: what blowing it does is left to find out */
       const dv = info.dandelion;
       /* only while its head is on screen: from the usual distance it can stand just out of shot */
       const inView = dv.visible && dv.x > 8 && dv.x < window.innerWidth - 8 && dv.y > 8 && dv.y < window.innerHeight - 24;
@@ -2112,25 +2091,6 @@ const DitherPiano: React.FC = () => {
           aria-label="make a wish"
         >
           <span className="tag-label">?</span>
-        </button>
-      </div>
-
-      <div className={`cam-callout${benchOn ? ' is-on' : ''}`} aria-hidden={!benchOn}>
-        <svg className="cam-leader" aria-hidden="true">
-          <line ref={bookLineRef} />
-          <rect ref={bookDotRef} width="6" height="6" />
-        </svg>
-        <button
-          ref={bookTagRef}
-          type="button"
-          className={`tag cam-tag${bookHover ? ' is-hot' : ''}`}
-          onClick={() => goTo(0)}
-          onPointerEnter={() => setBookHover(true)}
-          onPointerLeave={() => setBookHover(false)}
-          tabIndex={benchOn ? 0 : -1}
-        >
-          <span className="tag-fig">notebook.md</span>
-          <span className="tag-label">open it</span>
         </button>
       </div>
 
