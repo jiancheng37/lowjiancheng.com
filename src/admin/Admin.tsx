@@ -770,11 +770,11 @@ a: something else
                     </Field>
                   </div>
                 </div>
-                <Field label="writing" hint={`${words((item as Pastime).body)} words · about 90 fit on a page`}>
+                <Field label="writing" hint={`${words((item as Pastime).body)} words · about 90 fit on a page, more scrolls`}>
                   <textarea className="adm-body is-short" value={(item as Pastime).body} onChange={(e) => setItem({ body: e.target.value })} spellCheck />
                 </Field>
                 <p className="adm-note">
-                  a blank line starts a new paragraph. longer writing runs on over the next pages. to show a picture when a word is hovered or
+                  a blank line starts a new paragraph. longer writing scrolls down on its page. to show a picture when a word is hovered or
                   tapped: [pereira](@pereira.jpg | a caption)
                 </p>
               </>

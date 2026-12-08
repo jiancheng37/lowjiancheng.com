@@ -1445,7 +1445,7 @@ const DitherPiano: React.FC = () => {
 
   /* the notebook: open it at an entry, turn its pages, close it */
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the notebook's entries change in place when the live ones arrive
-  const layout = useMemo(() => (pageSize ? layoutNotebook(pageSize, narrow) : null), [pageSize, narrow, contentVersion]);
+  const layout = useMemo(() => (pageSize ? layoutNotebook(narrow) : null), [pageSize, narrow, contentVersion]);
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
   const perView = narrow ? 1 : 2;

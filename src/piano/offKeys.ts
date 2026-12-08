@@ -1,8 +1,8 @@
 /* ──────────────────────────────────────────────────────────────────────────
    off the keys — what fills the time away from a keyboard, one spread each:
    the photo on the left-hand page, a few lines on the right (on a phone, the
-   writing starts under a smaller photo). Keep a `body` to about ninety words
-   so it fits on its page. Photos live in public/off/ (or are a full address,
+   writing starts under a smaller photo). About ninety words fit on a page;
+   longer writing scrolls down within it. Photos live in public/off/ (or are a full address,
    for ones uploaded at /admin). These are the defaults: the live entries are
    edited at /admin and kept in the site's store (liveContent.ts).
    Blank lines in `body` start a new paragraph.

@@ -768,12 +768,22 @@ body {
 }
 
 .nb-page.is-shown { visibility: visible; }
-.nb-measure { left: -10000px; }
 .nb-inner { display: flex; flex-direction: column; height: 100%; padding: 7% 8% 4%; }
 .nb-head { display: flex; justify-content: space-between; margin-bottom: 14px; font-family: var(--mono); font-size: 10px; line-height: 1; opacity: 0.6; }
 .nb-text { flex: 1; min-height: 0; overflow: hidden; font-family: var(--mono); font-size: 12px; line-height: 1.6; }
+/* an entry's writing scrolls down within its page rather than running on to the next */
+[data-scroll] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ink) transparent;
+}
+[data-scroll]::-webkit-scrollbar { width: 3px; }
+[data-scroll]::-webkit-scrollbar-thumb { background: var(--ink); }
+.nb-more { display: inline-block; margin-left: 0.45em; animation: nb-more 1.6s steps(2, jump-none) infinite; }
+@keyframes nb-more { 50% { transform: translateY(2px); } }
 /* the writing is sized to the page, as on paper, so an entry fills the same share of it on any screen: on a spread,
-   about ninety words to the right-hand page; on a phone, the same under its photo */
+   about ninety words to the right-hand page before it scrolls; on a phone, the same under its photo */
 @supports (font-size: 1cqw) {
   .nb-text { font-size: 3.95cqw; line-height: 1.55; }
   .is-narrow .nb-text { font-size: 3.05cqw; line-height: 1.5; }
@@ -801,7 +811,7 @@ body {
 .nb-opening.has-text .nb-photo { flex: none; }
 .nb-opening.has-text .nb-photo canvas { flex: none; width: 100%; aspect-ratio: 4 / 3; }
 .nb-opening.has-text .nb-photo figcaption { line-height: 1.4; }
-.nb-opening.has-text .nb-text { margin-top: 12px; }
+.nb-opening.has-text .nb-text { flex: none; margin-top: 12px; overflow: visible; }
 .nb-title { margin: 0 0 12px; font-family: var(--display); font-size: 23px; font-weight: 400; line-height: 1.15; }
 .nb-photo { display: flex; flex: 1; flex-direction: column; min-height: 0; margin: 0; }
 .nb-photo canvas { flex: 1; width: 100%; min-height: 0; image-rendering: pixelated; }

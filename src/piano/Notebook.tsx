@@ -1,9 +1,11 @@
 /* ──────────────────────────────────────────────────────────────────────────
    The notebook on the bench: "off the keys", written up. The pages are real
    text laid exactly over the 3D pages (DitherPiano maps each one onto its
-   page with a perspective transform every frame). Each entry opens on a
-   left-hand page with its photo; the writing runs on across the pages after.
-   On a phone, one page at a time, the writing starts under a smaller photo.
+   page with a perspective transform every frame). Each entry is one spread:
+   its photo on the left-hand page, the writing on the right, scrolling down
+   if there's more than fits. On a phone, one page an entry: the writing
+   starts under a smaller photo and the whole page scrolls. Turning the page
+   always goes to the next entry.
 
    A word in the writing can carry a picture: [pereira](@pereira.jpg | alex pereira.) in the body. Hover it (or
    tap it, on a phone) and the entry's photo goes back into the developer and comes up as that picture, caption
@@ -11,7 +13,7 @@
    the page), the picture comes up as a small print laid on the page beside the word instead.
    ────────────────────────────────────────────────────────────────────────── */
 
-import React, { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { developPhoto } from './dither';
 import { OFF_KEYS } from './offKeys';
 
@@ -34,25 +36,9 @@ export const glossParts = (text: string): GlossPart[] => {
 export const plainOf = (text: string) => text.replace(GLOSS, '$1');
 /* a photo from public/off/, or a full address for one uploaded at /admin */
 export const offPhoto = (photo: string) => (/^(https?:)?\//.test(photo) ? photo : `${process.env.PUBLIC_URL}/off/${photo}`);
-/* split a paragraph at its spaces, but never inside a [words](@picture) */
-const wordsOf = (para: string) => {
-  const open = (w: string) => {
-    const i = w.lastIndexOf('[');
-    if (i < 0) return false;
-    const rest = w.slice(i);
-    return !rest.includes(']') || (/\]\(@/.test(rest) && !/\]\(@[^)]*\)/.test(rest));
-  };
-  const out: string[] = [];
-  para.split(' ').forEach((w) => {
-    const last = out.length - 1;
-    if (last >= 0 && open(out[last])) out[last] = `${out[last]} ${w}`;
-    else out.push(w);
-  });
-  return out;
-};
-
 /* the picture being looked at, if any, and which entries have their photo in view right now */
-type Peek = { entry: number; page: number; photo: string; caption: string; words: string; x: number; y: number; h: number };
+/* `print`: the entry's photo is on the word's own page but scrolled out of sight, so the picture comes up by the word */
+type Peek = { entry: number; page: number; photo: string; caption: string; words: string; x: number; y: number; h: number; print: boolean };
 type PeekState = { peek: Peek | null; photos: ReadonlySet<number> };
 let peekState: PeekState = { peek: null, photos: new Set() };
 const peekSubs = new Set<() => void>();
@@ -91,7 +77,19 @@ const spotOn = (el: HTMLElement) => {
     y += at.offsetTop;
     at = at.offsetParent as HTMLElement | null;
   }
+  /* less however far the writing has been scrolled */
+  for (let up = el.parentElement; up && !up.classList.contains('nb-page'); up = up.parentElement) y -= up.scrollTop;
   return { x: x + el.offsetWidth / 2, y, h: el.offsetHeight };
+};
+
+/* whether the photo on the word's own page (a phone's) has been scrolled mostly out of sight */
+const photoScrolledAway = (el: HTMLElement) => {
+  const photo = el.closest('.nb-page')?.querySelector('.nb-photo canvas');
+  const scroller = photo?.closest('[data-scroll]');
+  if (!photo || !scroller) return false;
+  const r = photo.getBoundingClientRect();
+  const s = scroller.getBoundingClientRect();
+  return Math.min(r.bottom, s.bottom) - Math.max(r.top, s.top) < r.height * 0.4;
 };
 
 const GlossWord: React.FC<{ part: Exclude<GlossPart, string>; entry: number; page: number; live: boolean }> = ({
@@ -107,7 +105,7 @@ const GlossWord: React.FC<{ part: Exclude<GlossPart, string>; entry: number; pag
   const make = (): Peek | null => {
     const el = ref.current;
     if (!el || !live) return null;
-    return { entry, page, photo: part.photo, caption: part.caption, words: part.words, ...spotOn(el) };
+    return { entry, page, photo: part.photo, caption: part.caption, words: part.words, ...spotOn(el), print: photoScrolledAway(el) };
   };
   const show = () => {
     const p = make();
@@ -215,78 +213,17 @@ export const BookContext = React.createContext<{
   pageOf: (entry: number) => number | null;
 }>({ goTo: () => undefined, current: null, pageOf: () => null });
 
-/* Lay every entry out on pages of the given size, measuring real text in a hidden page so nothing overflows.
-   On a two-page spread each entry starts on a left-hand page with its photo, and the writing runs on across the
-   pages after; a blank page is slipped in where needed so the next starts on the left again. One page at a time
-   (a phone), the writing starts under a smaller photo and runs on over pages of its own if it has to. The hidden
-   pages sit inside the site's root, so they're styled exactly as the real ones */
-export const layoutNotebook = (size: { w: number; h: number }, single: boolean): NotebookLayout => {
-  const host = document.querySelector('.onebit') ?? document.body;
-  const measure = (body: string) => {
-    const sheet = document.createElement('div');
-    sheet.className = 'nb-page nb-measure';
-    sheet.style.width = `${size.w}px`;
-    sheet.style.height = `${size.h}px`;
-    sheet.innerHTML = `<div class="nb-inner"><header class="nb-head"><span>off the keys</span></header>${body}<footer class="nb-foot"><span class="nb-num">00</span></footer></div>`;
-    host.appendChild(sheet);
-    return { sheet, text: sheet.querySelector('.nb-text') as HTMLElement };
-  };
-  const plain = measure('<div class="nb-text"></div>');
-  const opening = measure(
-    '<div class="nb-opening has-text"><h3 class="nb-title">x</h3><figure class="nb-photo"><canvas></canvas><figcaption>fig. d.0 — a caption</figcaption></figure><div class="nb-text"></div></div>',
-  );
-
-  /* fill one page from the front of the queue: whole paragraphs while they fit, then as many words of the next as
-     fit, the rest left at the front of the queue for the page after */
-  const fill = (text: HTMLElement, queue: string[], mayBeEmpty: boolean) => {
-    const fits = () => text.scrollHeight <= text.clientHeight + 1;
-    const render = (paras: string[]) =>
-      text.replaceChildren(
-        ...paras.map((t) => {
-          const p = document.createElement('p');
-          p.textContent = plainOf(t);
-          return p;
-        }),
-      );
-    const cur: string[] = [];
-    while (queue.length) {
-      const para = queue.shift()!;
-      render([...cur, para]);
-      if (fits()) {
-        cur.push(para);
-        continue;
-      }
-      const words = wordsOf(para);
-      let lo = 0;
-      let hi = words.length - 1;
-      while (lo < hi) {
-        const mid = Math.ceil((lo + hi) / 2);
-        render([...cur, words.slice(0, mid).join(' ')]);
-        if (fits()) lo = mid;
-        else hi = mid - 1;
-      }
-      if (lo > 0) {
-        cur.push(words.slice(0, lo).join(' '));
-        queue.unshift(words.slice(lo).join(' '));
-      } else if (!cur.length && !mayBeEmpty) cur.push(para); // a page too small for even a line: let it run, rather than loop
-      else queue.unshift(para);
-      break;
-    }
-    return cur;
-  };
-
+/* One spread an entry (photo left, writing right), or on a phone one page an entry (writing under the photo). The
+   writing scrolls where it's longer than the page, so an entry never runs on over pages of its own */
+export const layoutNotebook = (single: boolean): NotebookLayout => {
   const pages: NotebookPage[] = [];
   const starts: number[] = [];
   OFF_KEYS.forEach((entry, i) => {
-    if (!single && pages.length % 2 === 1) pages.push({ kind: 'blank', entry: i - 1 });
     starts.push(pages.length);
-    const queue = entry.body.split(/\n\n+/);
-    pages.push(single ? { kind: 'photo', entry: i, paras: fill(opening.text, queue, true) } : { kind: 'photo', entry: i });
-    while (queue.length) pages.push({ kind: 'text', entry: i, paras: fill(plain.text, queue, false) });
+    const paras = entry.body.split(/\n\n+/).filter((t) => t.trim());
+    if (single) pages.push({ kind: 'photo', entry: i, paras });
+    else pages.push({ kind: 'photo', entry: i }, { kind: 'text', entry: i, paras });
   });
-  if (!single && pages.length % 2 === 1) pages.push({ kind: 'blank', entry: OFF_KEYS.length - 1 });
-  plain.sheet.remove();
-  opening.sheet.remove();
   return { pages, starts };
 };
 
@@ -309,7 +246,7 @@ const PhotoPage: React.FC<{ entry: number; page: number; shown: boolean; live: b
   const e = OFF_KEYS[entry];
   const { peek } = usePeek();
   /* a word of this entry being looked at: its picture takes the photo's place for now */
-  const swap = live && peek && peek.entry === entry ? peek : null;
+  const swap = live && peek && peek.entry === entry && !peek.print ? peek : null;
   const src = offPhoto(swap ? swap.photo : e.photo);
   const caption = swap ? swap.caption : e.caption;
   /* while this photo is in view, the entry's words bring their pictures up here rather than as prints */
@@ -342,7 +279,7 @@ const PhotoPage: React.FC<{ entry: number; page: number; shown: boolean; live: b
     });
   }, [src, shown, dot, entry, colour]);
   return (
-    <div className={`nb-opening${paras ? ' has-text' : ''}`}>
+    <div className={`nb-opening${paras ? ' has-text' : ''}`} data-scroll={paras ? '' : undefined}>
       <h3 className="nb-title">{e.label}.</h3>
       <figure className={`nb-photo${swap ? ' is-peek' : ''}`}>
         <canvas ref={canvasRef} role="img" aria-label={swap ? swap.words : e.alt} />
@@ -384,7 +321,31 @@ export const NotebookPageView = React.forwardRef<HTMLDivElement, PageProps>(
     const entry = page ? OFF_KEYS[page.entry] : null;
     const live = shown && side !== 'leaf';
     const { peek, photos } = usePeek();
-    const print = live && peek && peek.page === number && !photos.has(peek.entry) ? peek : null;
+    const print = live && peek && peek.page === number && (peek.print || !photos.has(peek.entry)) ? peek : null;
+    /* more writing below than shows: a ↓ by the page number until it's been read to the end */
+    const innerRef = useRef<HTMLDivElement>(null);
+    const [more, setMore] = useState(false);
+    useLayoutEffect(() => {
+      const scroller = innerRef.current?.querySelector<HTMLElement>('[data-scroll]');
+      if (!scroller) {
+        setMore(false);
+        return undefined;
+      }
+      const check = () => setMore(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 4);
+      const onScroll = () => {
+        check();
+        /* a picture laid by a word would be left behind as the writing moves */
+        if (peekState.peek && peekState.peek.page === number) hidePeek(true);
+      };
+      check();
+      scroller.addEventListener('scroll', onScroll, { passive: true });
+      const ro = new ResizeObserver(check);
+      ro.observe(scroller);
+      return () => {
+        scroller.removeEventListener('scroll', onScroll);
+        ro.disconnect();
+      };
+    }, [number, page, size.w, size.h]);
     return (
       <div
         ref={ref}
@@ -402,7 +363,7 @@ export const NotebookPageView = React.forwardRef<HTMLDivElement, PageProps>(
           else if (dx > 40 && back) onTurn(-1);
         }}
       >
-        <div className="nb-inner" key={number}>
+        <div className="nb-inner" key={number} ref={innerRef}>
           <header className="nb-head">
             <span>off the keys</span>
             <span>{page && page.kind !== 'blank' ? entry?.label : ''}</span>
@@ -411,7 +372,7 @@ export const NotebookPageView = React.forwardRef<HTMLDivElement, PageProps>(
             <PhotoPage entry={page.entry} page={number} shown={shown} live={live} dot={dot} colour={colour} paras={page.paras} />
           )}
           {page?.kind === 'text' && (
-            <div className="nb-text">
+            <div className="nb-text" data-scroll="">
               {page.paras.map((t, i) => (
                 <p key={`${number}-${t.slice(0, 24)}`} style={{ '--i': i } as React.CSSProperties}>
                   <Writing text={t} entry={page.entry} page={number} live={live} />
@@ -428,7 +389,10 @@ export const NotebookPageView = React.forwardRef<HTMLDivElement, PageProps>(
             ) : (
               <span />
             )}
-            <span className="nb-num">{number}</span>
+            <span className="nb-num">
+              {number}
+              {more && <span className="nb-more">↓</span>}
+            </span>
             {next ? (
               <button type="button" className="nb-turn" onClick={() => onTurn(1)} aria-label="Next page" tabIndex={shown ? 0 : -1}>
                 →
