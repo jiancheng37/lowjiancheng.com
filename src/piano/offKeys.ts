@@ -6,6 +6,9 @@
    for ones uploaded at /admin). These are the defaults: the live entries are
    edited at /admin and kept in the site's store (liveContent.ts).
    Blank lines in `body` start a new paragraph.
+   A word can carry a picture: [pereira](@pereira.jpg | alex pereira.) shows
+   pereira.jpg (from public/off/, or a full address) with that caption when
+   the word is hovered or tapped (Notebook.tsx).
    ────────────────────────────────────────────────────────────────────────── */
 
 export type Pastime = {
@@ -55,6 +58,6 @@ export const OFF_KEYS: Pastime[] = [
     alt: 'Israel Adesanya after knocking out Alex Pereira at UFC 287',
     caption: 'ufc 287.',
     body:
-      'i don’t train, and i have no illusions about how i’d do in a cage. i just follow the ufc closely, the build-up as much as the fights. a fight with real history behind it lands differently, and by the walkouts i’m usually far more invested than i have any right to be.\n\nfavourite moment watching live: ufc 287. pereira had beaten adesanya three times, twice in kickboxing and once in the octagon, and the story was basically written. then izzy knocked him out in the second round.',
+      'i don’t train, and i have no illusions about how i’d do in a cage. i just follow the ufc closely, the build-up as much as the fights. a fight with real history behind it lands differently, and by the walkouts i’m usually far more invested than i have any right to be.\n\nfavourite moment watching live: ufc 287. [pereira](@pereira.jpg | alex “poatan” pereira.) had beaten [adesanya](@adesanya.jpg | “the last stylebender”) three times, twice in kickboxing and once in the octagon, and the story was basically written. then izzy knocked him out in the second round.',
   },
 ];

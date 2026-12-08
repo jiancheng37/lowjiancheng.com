@@ -132,6 +132,7 @@
 .adm-nb { padding: 28px 30px 34px; background: var(--paper); color: var(--ink); font-size: 12px; line-height: 1.6; }
 .adm-nb h3 { margin: 0 0 14px; font-family: var(--display); font-size: 26px; font-weight: 400; }
 .adm-nb img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+.adm-gloss { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
 .adm-nb-cap { margin: 6px 0 16px; font-size: 10px; opacity: 0.7; }
 .adm-nb p { margin: 0 0 10px; }
 

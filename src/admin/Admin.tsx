@@ -14,6 +14,7 @@ import '../styles/onebit.css';
 import './admin.css';
 import type { Thought } from '../piano/thoughts';
 import type { Pastime } from '../piano/offKeys';
+import { glossParts, plainOf } from '../piano/Notebook';
 import { DEFAULTS, isPastime, isThought } from '../piano/liveContent';
 import { minutesOf, SheetBody } from '../piano/Sheet';
 
@@ -136,7 +137,7 @@ const BLANK = {
   offKeys: (): Pastime => ({ label: 'new entry', photo: '', alt: '', caption: '', body: '' }),
 };
 const NAMES: Record<Kind, string> = { thoughts: 'thoughts', offKeys: 'epfl notebook' };
-const words = (s: string) => s.split(/\s+/).filter(Boolean).length;
+const words = (s: string) => plainOf(s).split(/\s+/).filter(Boolean).length;
 const photoSrc = (p: string) => (/^(https?:)?\//.test(p) ? p : p ? `${process.env.PUBLIC_URL}/off/${p}` : '');
 const when = (iso: string) =>
   new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).toLowerCase();
@@ -772,7 +773,10 @@ a: something else
                 <Field label="writing" hint={`${words((item as Pastime).body)} words · about 90 fit on a page`}>
                   <textarea className="adm-body is-short" value={(item as Pastime).body} onChange={(e) => setItem({ body: e.target.value })} spellCheck />
                 </Field>
-                <p className="adm-note">a blank line starts a new paragraph. longer writing runs on over the next pages</p>
+                <p className="adm-note">
+                  a blank line starts a new paragraph. longer writing runs on over the next pages. to show a picture when a word is hovered or
+                  tapped: [pereira](@pereira.jpg | a caption)
+                </p>
               </>
             )}
           </section>
@@ -809,7 +813,18 @@ a: something else
                 .filter((p) => p.trim())
                 .map((p, i) => (
                   // eslint-disable-next-line react/no-array-index-key
-                  <p key={i}>{p.trim()}</p>
+                  <p key={i}>
+                    {glossParts(p.trim()).map((part, j) =>
+                      typeof part === 'string' ? (
+                        part
+                      ) : (
+                        // eslint-disable-next-line react/no-array-index-key
+                        <u key={j} className="adm-gloss" title={`${part.photo}${part.caption ? ` — ${part.caption}` : ''}`}>
+                          {part.words}
+                        </u>
+                      ),
+                    )}
+                  </p>
                 ))}
             </div>
           )}

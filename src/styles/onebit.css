@@ -806,6 +806,40 @@ body {
 .nb-photo { display: flex; flex: 1; flex-direction: column; min-height: 0; margin: 0; }
 .nb-photo canvas { flex: 1; width: 100%; min-height: 0; image-rendering: pixelated; }
 .nb-photo figcaption { margin-top: 6px; font-family: var(--mono); font-size: 10px; opacity: 0.7; }
+/* a word with a picture behind it (Notebook.tsx): dotted underneath, inked in while its picture is up */
+.nb-gloss {
+  padding: 0 1px;
+  margin: 0 -1px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-decoration: underline dotted;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.nb-gloss.is-on,
+.nb-gloss:focus-visible { background: var(--ink); color: var(--paper); text-decoration: none; outline: none; }
+/* where the entry's photo isn't in view: a small print laid on the page by the word, a little askew */
+.nb-print {
+  position: absolute;
+  z-index: 2;
+  margin: 0;
+  padding: 6px 6px 0;
+  background: var(--paper);
+  box-shadow: 0 0 0 1px var(--ink), 3px 3px 0 var(--ink);
+  transform: rotate(-1.2deg);
+  pointer-events: none;
+  animation: nb-print-in 0.18s steps(3, end);
+}
+.nb-print.is-above { transform: rotate(1deg); }
+.nb-print canvas { display: block; width: 100%; image-rendering: pixelated; }
+.nb-print figcaption { padding: 5px 0 6px; font-family: var(--mono); font-size: 10px; line-height: 1.35; }
+.nb-print:not(:has(figcaption)) { padding-bottom: 6px; }
+@keyframes nb-print-in { from { opacity: 0; } }
 
 /* on a phone, the open notebook's contents (NotebookIndex): the entries in a row just above the page, sitting on
    its top edge, the one you're in underlined (as it is in the list) */

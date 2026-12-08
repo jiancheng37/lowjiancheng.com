@@ -4,11 +4,202 @@
    page with a perspective transform every frame). Each entry opens on a
    left-hand page with its photo; the writing runs on across the pages after.
    On a phone, one page at a time, the writing starts under a smaller photo.
+
+   A word in the writing can carry a picture: [pereira](@pereira.jpg | alex pereira.) in the body. Hover it (or
+   tap it, on a phone) and the entry's photo goes back into the developer and comes up as that picture, caption
+   and all; let go and your own comes back. Where the entry's photo isn't in view (the writing has run on over
+   the page), the picture comes up as a small print laid on the page beside the word instead.
    ────────────────────────────────────────────────────────────────────────── */
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { developPhoto } from './dither';
 import { OFF_KEYS } from './offKeys';
+
+/* ── words with pictures: [the words](@photo.jpg | a caption) ── */
+const GLOSS = /\[([^\]]+)\]\(@\s*([^|)]+?)\s*(?:\|\s*([^)]*?)\s*)?\)/g;
+export type GlossPart = string | { words: string; photo: string; caption: string };
+export const glossParts = (text: string): GlossPart[] => {
+  const parts: GlossPart[] = [];
+  let at = 0;
+  text.replace(GLOSS, (whole, words: string, photo: string, caption: string | undefined, i: number) => {
+    if (i > at) parts.push(text.slice(at, i));
+    parts.push({ words, photo, caption: caption ?? '' });
+    at = i + whole.length;
+    return whole;
+  });
+  if (at < text.length) parts.push(text.slice(at));
+  return parts;
+};
+/* the writing as it reads, without the pictures' addresses */
+export const plainOf = (text: string) => text.replace(GLOSS, '$1');
+/* a photo from public/off/, or a full address for one uploaded at /admin */
+export const offPhoto = (photo: string) => (/^(https?:)?\//.test(photo) ? photo : `${process.env.PUBLIC_URL}/off/${photo}`);
+/* split a paragraph at its spaces, but never inside a [words](@picture) */
+const wordsOf = (para: string) => {
+  const open = (w: string) => {
+    const i = w.lastIndexOf('[');
+    if (i < 0) return false;
+    const rest = w.slice(i);
+    return !rest.includes(']') || (/\]\(@/.test(rest) && !/\]\(@[^)]*\)/.test(rest));
+  };
+  const out: string[] = [];
+  para.split(' ').forEach((w) => {
+    const last = out.length - 1;
+    if (last >= 0 && open(out[last])) out[last] = `${out[last]} ${w}`;
+    else out.push(w);
+  });
+  return out;
+};
+
+/* the picture being looked at, if any, and which entries have their photo in view right now */
+type Peek = { entry: number; page: number; photo: string; caption: string; words: string; x: number; y: number; h: number };
+type PeekState = { peek: Peek | null; photos: ReadonlySet<number> };
+let peekState: PeekState = { peek: null, photos: new Set() };
+const peekSubs = new Set<() => void>();
+const setPeekState = (next: Partial<PeekState>) => {
+  peekState = { ...peekState, ...next };
+  peekSubs.forEach((f) => f());
+};
+const usePeek = () =>
+  useSyncExternalStore(
+    (f) => {
+      peekSubs.add(f);
+      return () => peekSubs.delete(f);
+    },
+    () => peekState,
+  );
+const samePeek = (a: Peek | null, b: Peek) => !!a && a.page === b.page && a.words === b.words && a.x === b.x && a.y === b.y;
+let letGo = 0;
+const showPeek = (p: Peek) => {
+  window.clearTimeout(letGo);
+  if (!samePeek(peekState.peek, p)) setPeekState({ peek: p });
+};
+/* a moment's grace, so going from one word to the next doesn't flash your own photo in between */
+const hidePeek = (now = false) => {
+  window.clearTimeout(letGo);
+  if (now) setPeekState({ peek: null });
+  else letGo = window.setTimeout(() => setPeekState({ peek: null }), 160);
+};
+
+/* where the word sits on its page, in the page's own (untransformed) pixels */
+const spotOn = (el: HTMLElement) => {
+  let x = 0;
+  let y = 0;
+  let at: HTMLElement | null = el;
+  while (at && !at.classList.contains('nb-page')) {
+    x += at.offsetLeft;
+    y += at.offsetTop;
+    at = at.offsetParent as HTMLElement | null;
+  }
+  return { x: x + el.offsetWidth / 2, y, h: el.offsetHeight };
+};
+
+const GlossWord: React.FC<{ part: Exclude<GlossPart, string>; entry: number; page: number; live: boolean }> = ({
+  part,
+  entry,
+  page,
+  live,
+}) => {
+  const ref = useRef<HTMLButtonElement>(null);
+  const how = useRef<string>('mouse');
+  const { peek } = usePeek();
+  const on = !!peek && peek.page === page && peek.words === part.words;
+  const make = (): Peek | null => {
+    const el = ref.current;
+    if (!el || !live) return null;
+    return { entry, page, photo: part.photo, caption: part.caption, words: part.words, ...spotOn(el) };
+  };
+  const show = () => {
+    const p = make();
+    if (p) showPeek(p);
+  };
+  /* gone with its page (turned, closed): take the picture with it */
+  useEffect(
+    () => () => {
+      if (peekState.peek && peekState.peek.page === page && peekState.peek.words === part.words) hidePeek(true);
+    },
+    [page, part.words],
+  );
+  /* tapped open on a phone: a tap anywhere else puts it away */
+  useEffect(() => {
+    if (!on || how.current === 'mouse') return undefined;
+    const away = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) hidePeek(true);
+    };
+    document.addEventListener('pointerdown', away, true);
+    return () => document.removeEventListener('pointerdown', away, true);
+  }, [on]);
+  return (
+    <button
+      ref={ref}
+      type="button"
+      className={`nb-gloss${on ? ' is-on' : ''}`}
+      tabIndex={live ? 0 : -1}
+      aria-expanded={on}
+      onPointerDown={(e) => {
+        how.current = e.pointerType;
+      }}
+      onPointerEnter={(e) => {
+        how.current = e.pointerType;
+        if (e.pointerType === 'mouse') show();
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType === 'mouse') hidePeek();
+      }}
+      onFocus={() => {
+        if (how.current === 'mouse') show();
+      }}
+      onBlur={() => {
+        if (how.current === 'mouse') hidePeek();
+      }}
+      onClick={() => {
+        /* the mouse has it already by hovering; a tap, or Enter, turns it on and off */
+        if (how.current === 'mouse' && on) return;
+        if (on) hidePeek(true);
+        else show();
+      }}
+    >
+      {part.words}
+    </button>
+  );
+};
+
+/* a paragraph of the writing, its picture words live */
+const Writing: React.FC<{ text: string; entry: number; page: number; live: boolean }> = ({ text, entry, page, live }) => (
+  <>
+    {glossParts(text).map((part, i) =>
+      typeof part === 'string' ? (
+        part
+      ) : (
+        // eslint-disable-next-line react/no-array-index-key
+        <GlossWord key={i} part={part} entry={entry} page={page} live={live} />
+      ),
+    )}
+  </>
+);
+
+/* a word's picture where the entry's own photo isn't in view: a little print laid on the page beside the word,
+   above it when the word is low on the page, below it otherwise */
+const Print: React.FC<{ peek: Peek; size: { w: number; h: number }; dot: number; colour: boolean }> = ({ peek, size, dot, colour }) => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const w = Math.round(size.w * 0.56);
+  const ph = Math.round(w * 0.82);
+  const below = peek.y + peek.h / 2 < size.h / 2;
+  const left = Math.min(size.w - w - size.w * 0.06, Math.max(size.w * 0.06, peek.x - w / 2));
+  const top = below ? peek.y + peek.h + 6 : undefined;
+  const bottom = below ? undefined : size.h - peek.y + 6;
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return undefined;
+    return developPhoto(canvas, offPhoto(peek.photo), { dot, develop: true, duration: 750, paper: colour ? COLOUR_PAPER : undefined });
+  }, [peek.photo, dot, colour]);
+  return (
+    <figure className={`nb-print${below ? '' : ' is-above'}`} style={{ left, top, bottom, width: w }} aria-hidden="true">
+      <canvas ref={canvasRef} style={{ height: ph }} />
+      {peek.caption && <figcaption>{peek.caption}</figcaption>}
+    </figure>
+  );
+};
 
 export type NotebookPage =
   | { kind: 'photo'; entry: number; paras?: string[] }
@@ -53,7 +244,7 @@ export const layoutNotebook = (size: { w: number; h: number }, single: boolean):
       text.replaceChildren(
         ...paras.map((t) => {
           const p = document.createElement('p');
-          p.textContent = t;
+          p.textContent = plainOf(t);
           return p;
         }),
       );
@@ -65,7 +256,7 @@ export const layoutNotebook = (size: { w: number; h: number }, single: boolean):
         cur.push(para);
         continue;
       }
-      const words = para.split(' ');
+      const words = wordsOf(para);
       let lo = 0;
       let hi = words.length - 1;
       while (lo < hi) {
@@ -105,38 +296,67 @@ const developed = new Set<number>();
 /* in colour the pages are the cards' near-white rather than the 1-bit cream, and the photos' paper dots with them
    (.is-colour .nb-page in onebit.css) */
 const COLOUR_PAPER = [250, 248, 244];
-const PhotoPage: React.FC<{ entry: number; shown: boolean; dot: number; colour: boolean; paras?: string[] }> = ({
+const PhotoPage: React.FC<{ entry: number; page: number; shown: boolean; live: boolean; dot: number; colour: boolean; paras?: string[] }> = ({
   entry,
+  page,
   shown,
+  live,
   dot,
   colour,
   paras,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const e = OFF_KEYS[entry];
-  /* a photo from public/off/, or a full address for one uploaded at /admin */
-  const src = /^(https?:)?\//.test(e.photo) ? e.photo : `${process.env.PUBLIC_URL}/off/${e.photo}`;
+  const { peek } = usePeek();
+  /* a word of this entry being looked at: its picture takes the photo's place for now */
+  const swap = live && peek && peek.entry === entry ? peek : null;
+  const src = offPhoto(swap ? swap.photo : e.photo);
+  const caption = swap ? swap.caption : e.caption;
+  /* while this photo is in view, the entry's words bring their pictures up here rather than as prints */
+  useLayoutEffect(() => {
+    if (!live) return undefined;
+    const photos = new Set(peekState.photos);
+    photos.add(entry);
+    setPeekState({ photos });
+    return () => {
+      const still = new Set(peekState.photos);
+      still.delete(entry);
+      setPeekState({ photos: still });
+    };
+  }, [live, entry]);
+  const lastSrc = useRef(src);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
+    const swapped = lastSrc.current !== src;
+    lastSrc.current = src;
     const first = shown && !developed.has(entry);
     if (shown) developed.add(entry);
     const paper = colour ? COLOUR_PAPER : undefined;
-    return developPhoto(canvas, src, { dot, develop: shown, delay: first ? 200 : 0, duration: first ? 1300 : 1, paper });
+    return developPhoto(canvas, src, {
+      dot,
+      develop: shown,
+      delay: first ? 200 : 0,
+      duration: first ? 1300 : swapped ? 650 : 1,
+      paper,
+    });
   }, [src, shown, dot, entry, colour]);
   return (
     <div className={`nb-opening${paras ? ' has-text' : ''}`}>
       <h3 className="nb-title">{e.label}.</h3>
-      <figure className="nb-photo">
-        <canvas ref={canvasRef} role="img" aria-label={e.alt} />
+      <figure className={`nb-photo${swap ? ' is-peek' : ''}`}>
+        <canvas ref={canvasRef} role="img" aria-label={swap ? swap.words : e.alt} />
         <figcaption>
-          fig. d.{entry + 1} — {e.caption}
+          fig. d.{entry + 1}
+          {swap ? `′ — ${caption}` : ` — ${caption}`}
         </figcaption>
       </figure>
       {paras && (
         <div className="nb-text">
           {paras.map((t) => (
-            <p key={t.slice(0, 24)}>{t}</p>
+            <p key={t.slice(0, 24)}>
+              <Writing text={t} entry={entry} page={page} live={live} />
+            </p>
           ))}
         </div>
       )}
@@ -162,6 +382,9 @@ export const NotebookPageView = React.forwardRef<HTMLDivElement, PageProps>(
   ({ page, number, size, shown, back, next, dot, colour, onTurn, side }, ref) => {
     const swipe = useRef<number | null>(null);
     const entry = page ? OFF_KEYS[page.entry] : null;
+    const live = shown && side !== 'leaf';
+    const { peek, photos } = usePeek();
+    const print = live && peek && peek.page === number && !photos.has(peek.entry) ? peek : null;
     return (
       <div
         ref={ref}
@@ -184,12 +407,14 @@ export const NotebookPageView = React.forwardRef<HTMLDivElement, PageProps>(
             <span>off the keys</span>
             <span>{page && page.kind !== 'blank' ? entry?.label : ''}</span>
           </header>
-          {page?.kind === 'photo' && <PhotoPage entry={page.entry} shown={shown} dot={dot} colour={colour} paras={page.paras} />}
+          {page?.kind === 'photo' && (
+            <PhotoPage entry={page.entry} page={number} shown={shown} live={live} dot={dot} colour={colour} paras={page.paras} />
+          )}
           {page?.kind === 'text' && (
             <div className="nb-text">
               {page.paras.map((t, i) => (
                 <p key={`${number}-${t.slice(0, 24)}`} style={{ '--i': i } as React.CSSProperties}>
-                  {t}
+                  <Writing text={t} entry={page.entry} page={number} live={live} />
                 </p>
               ))}
             </div>
@@ -213,6 +438,7 @@ export const NotebookPageView = React.forwardRef<HTMLDivElement, PageProps>(
             )}
           </footer>
         </div>
+        {print && <Print key={`${print.page}-${print.words}`} peek={print} size={size} dot={dot} colour={colour} />}
       </div>
     );
   },
