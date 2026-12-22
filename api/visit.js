@@ -130,7 +130,7 @@ module.exports = async (req, res) => {
         city: decode(req.headers['x-vercel-ip-city']),
         region: decode(req.headers['x-vercel-ip-country-region']),
         country: String(req.headers['x-vercel-ip-country'] || ''),
-        network: await networkOf(ip),
+        network: '',
         device: deviceOf(ua),
         from: clip(body.from, 300),
         landing: clip(body.landing, 200),
@@ -144,6 +144,10 @@ module.exports = async (req, res) => {
       await redis('HSET', key, id, JSON.stringify(visit));
       await redis('EXPIRE', key, String(KEEP_DAYS * 86400));
       await redis('SET', `visits:day:${id}`, day, 'EX', '172800');
+      /* the network last, since looking it up can take a while and a quick visitor may have reported leaving by then:
+         it's added to whatever's there now */
+      const network = await networkOf(ip);
+      if (network) await redis('HSET', key, id, JSON.stringify({ ...(parse(await redis('HGET', key, id)) || visit), network }));
       return res.status(204).end();
     }
 

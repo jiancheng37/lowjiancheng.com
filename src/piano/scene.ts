@@ -1953,6 +1953,27 @@ export const createPianoScene = (
   };
   const smooth = THREE.MathUtils.smoothstep;
 
+  /* how long to leave between frames (ms). With a section open and nothing going on, only the dust and the camera's
+     little light move, and a reader's battery is better spent elsewhere: a few seconds after the last thing happened
+     (every call from the page counts, see `return` below) it slows right down. Behind a thought's page the stage is
+     black, so there it all but stops. The metronome's own page and the meadow keep moving at full rate */
+  const QUIET_AFTER = 3000;
+  let stirredAt = 0;
+  const frameGap = (now: number) => {
+    const covered = sheetMode && wave === 0;
+    if (tween || dolly || coverAnim || leafAnim || leafQueue.length || shift || intro) stirredAt = now;
+    if (now - stirredAt < QUIET_AFTER) return 0;
+    if (covered || hidden) return 250;
+    return resting === null || resting === 'socials' || wave > 0 || song ? 0 : 66;
+  };
+  let drawnAt = 0;
+  const loop = (now: number) => {
+    raf = requestAnimationFrame(loop);
+    if (now - drawnAt < frameGap(performance.now())) return;
+    drawnAt = now;
+    frame();
+  };
+
   const frame = () => {
     const dt = Math.min(0.05, clock.getDelta());
     elapsed += dt;
@@ -2459,7 +2480,6 @@ export const createPianoScene = (
       leaf: leafQuads,
       flicks: flicksDone,
     });
-    raf = requestAnimationFrame(frame);
   };
 
   const raycaster = new THREE.Raycaster();
@@ -2831,6 +2851,13 @@ export const createPianoScene = (
     },
   };
 
-  raf = requestAnimationFrame(frame);
-  return handle;
+  raf = requestAnimationFrame(loop);
+  /* anything the page asks for wakes the drawing up. Not the looks under the pointer, which change nothing by
+     themselves */
+  return new Proxy(handle, {
+    get(target, key: keyof PianoScene) {
+      if (key !== 'pick') stirredAt = performance.now();
+      return target[key];
+    },
+  });
 };

@@ -39,8 +39,9 @@
     -->
     <title>jian cheng</title>
     <style>
-      /* the text-only version below: there for search engines and screen readers, never drawn on screen */
-      .text-only {
+      /* the text-only version below: there for search engines and screen readers, off screen unless the piano can't
+         be drawn (src/TextFallback.tsx) or there's no JavaScript */
+      html:not(.is-text-only) .text-only {
         position: absolute;
         width: 1px;
         height: 1px;
@@ -52,10 +53,29 @@
         white-space: nowrap;
         border: 0;
       }
+      html.is-text-only,
+      html.is-text-only body { height: auto; overflow: auto; background: #1b1a1d; color: #ece8de; }
+      .is-text-only .text-only,
+      .is-text-only .text-thoughts {
+        max-width: 620px;
+        margin: 0 auto;
+        padding: 40px 20px;
+        font: 16px/1.65 'Geist', system-ui, sans-serif;
+        overflow-wrap: break-word;
+      }
+      .is-text-only :is(h1, h2, h3) { font-family: 'Redaction', Georgia, serif; font-weight: 400; line-height: 1.2; }
+      .is-text-only a { color: inherit; }
+      .is-text-only img { max-width: 100%; }
     </style>
   </head>
   <body>
-    <noscript>You need to enable JavaScript to run this app.</noscript>
+    <noscript>
+      <style>
+        .text-only { all: revert !important; display: block !important; max-width: 620px; margin: 0 auto !important; padding: 40px 20px !important; font: 16px/1.65 system-ui, sans-serif !important; }
+        html, body { height: auto !important; overflow: auto !important; background: #1b1a1d; color: #ece8de; }
+        .text-only a { color: inherit; }
+      </style>
+    </noscript>
     <!--
       the site as plain text. Everything on the page itself is drawn on a canvas or only opens when a part of the
       piano is clicked, so without this a search engine (or a screen reader) finds next to nothing. It's the same
@@ -97,6 +117,7 @@
       <h2>socials</h2>
       <p>always up for a duet.</p>
       <ul>
+        <li><a href="mailto:lowjiancheng3773@gmail.com" tabindex="-1">lowjiancheng3773@gmail.com</a></li>
         <li><a href="https://linkedin.com/in/lowjc" tabindex="-1">linkedin</a></li>
         <li><a href="https://github.com/jiancheng37" tabindex="-1">github</a></li>
       </ul>

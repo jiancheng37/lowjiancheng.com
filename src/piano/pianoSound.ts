@@ -1,7 +1,9 @@
 /* ──────────────────────────────────────────────────────────────────────────
    The piano's voice: Salamander Grand Piano samples (Alexander Holm, CC-BY 3.0), one recorded every minor third,
-   the notes between pitched from the nearest. A short room reverb sits behind them. Browsers only allow sound after
-   the visitor has clicked or tapped once, so nothing loads or plays until then.
+   the notes between pitched from the nearest, cut to the 4.2 seconds a note can last (see play). A short room reverb
+   sits behind them. Browsers only allow sound after the visitor has clicked or tapped once, so nothing loads or plays
+   until then. With a mouse the keys sound as it runs over them, so the samples load on that first click; a finger
+   rarely plays, so on a touch screen they wait for the first key. Muted, they don't load at all.
    ────────────────────────────────────────────────────────────────────────── */
 
 const NAMES = ['A', 'C', 'Ds', 'Fs'];
@@ -16,7 +18,7 @@ for (let o = 0; o <= 7; o += 1) {
 SAMPLES.push({ midi: 108, file: 'C8' });
 
 export type PianoSound = {
-  /* call from inside a click or tap: wakes the audio up and starts loading the samples */
+  /* call from inside a click or tap: wakes the audio up, and with a mouse gets the samples ready */
   unlock: () => void;
   /* strike a key, 0..1 */
   play: (midi: number, velocity: number) => void;
@@ -60,6 +62,13 @@ export const createPianoSound = (): PianoSound => {
     out.connect(dry).connect(comp);
     out.connect(verb).connect(wet).connect(comp);
     comp.connect(c.destination);
+  };
+
+  let loaded = false;
+  const load = () => {
+    if (loaded || muted || !ctx) return;
+    loaded = true;
+    const c = ctx;
     /* the middle of the keyboard first, since that's where hands land */
     [...SAMPLES]
       .sort((a, b) => Math.abs(a.midi - 62) - Math.abs(b.midi - 62))
@@ -76,8 +85,10 @@ export const createPianoSound = (): PianoSound => {
     unlock() {
       if (!ctx) start();
       else if (ctx.state === 'suspended') ctx.resume().catch(() => undefined);
+      if (window.matchMedia('(hover: hover)').matches) load();
     },
     play(midi, velocity) {
+      load();
       if (!ctx || !out || muted || ctx.state !== 'running') return;
       /* nearest sample that has arrived, pitched to the note */
       let best: number | null = null;

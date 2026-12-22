@@ -310,14 +310,12 @@ const Admin: React.FC = () => {
   }, []);
 
   const fetchLive = useCallback(async (): Promise<Lists> => {
-    const r = await fetch('/api/content?fresh');
-    const c = (r.headers.get('content-type') ?? '').includes('json') ? await r.json() : {};
-    if (!r.ok) throw new Error(c.error || `the server answered ${r.status}`);
+    const c = await call(token, { action: 'content' });
     return {
       thoughts: fits('thoughts', c.thoughts) ? (c.thoughts as Thought[]) : DEFAULTS.thoughts,
       offKeys: fits('offKeys', c.offKeys) ? (c.offKeys as Pastime[]) : DEFAULTS.offKeys,
     };
-  }, []);
+  }, [token]);
 
   /* what's live now (or the defaults built into the site, for a list that's never been published),
      and the drafts: the store's, or this browser's if it's ahead */
