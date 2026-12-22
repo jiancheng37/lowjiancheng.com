@@ -185,12 +185,29 @@ const SayIt: React.FC = () => {
 };
 
 /* the thoughts: picking one reads it off the music desk (Sheet.tsx) */
-const ThoughtsContext = React.createContext<(index: number) => void>(() => undefined);
+const ThoughtsContext = React.createContext<(t: Thought) => void>(() => undefined);
 
 /* a thought that can be opened: not a draft, and not one that's only announced as coming */
 const readable = (t: Thought | undefined) => !!t && !t.hidden && !t.soon;
-/* which thought an address like #thoughts/its-title means */
-const thoughtAt = (slug: string) => THOUGHTS.findIndex((t) => readable(t) && slugOf(t) === slug);
+const thoughtHash = (t: Thought) => `#thoughts/${slugOf(t)}`;
+/* the thought the address is for, like #thoughts/its-title, if there is one */
+const thoughtInHash = () => THOUGHTS.find((t) => readable(t) && thoughtHash(t) === window.location.hash);
+
+/* Moving through the site's history. A step in is marked as ours, so the way out can be the browser's own step back
+   rather than another entry on top; from a link straight to a section there's nothing of ours behind, so its entry
+   becomes the parent's instead */
+const stepIn = (hash: string) => window.history.pushState({ stepped: true }, '', hash);
+let steppingOut = false; // a step back has been asked for and hasn't landed (popstate) yet
+const stepOut = (parent: string, go: () => void) => {
+  if (steppingOut) return;
+  if (window.location.hash !== parent && window.history.state?.stepped) {
+    steppingOut = true;
+    window.history.back();
+    return;
+  }
+  if (window.location.hash !== parent) window.history.replaceState(null, '', parent || window.location.pathname);
+  go();
+};
 
 const Thoughts: React.FC = () => {
   const open = useContext(ThoughtsContext);
@@ -198,7 +215,7 @@ const Thoughts: React.FC = () => {
   return (
     <>
       <p>a glimpse into my mind. handwritten.</p>
-      <ul className="folds toc">
+      <ul className="folds toc is-dated">
         {THOUGHTS.map((t, i) =>
           t.hidden ? null : (
             <li key={`${i}-${t.title}`}>
@@ -210,7 +227,7 @@ const Thoughts: React.FC = () => {
                   <span className="fold-mark">soon</span>
                 </button>
               ) : (
-                <button type="button" onClick={() => open(i)}>
+                <button type="button" onClick={() => open(t)}>
                   <span className="row-k">{t.date}</span>
                   <b className={t.title.startsWith('[') ? 'ph' : undefined}>{t.title}</b>
                   <span className="fold-mark" aria-hidden="true">
@@ -416,6 +433,9 @@ const riseIn = (blocks: HTMLElement[], soft: boolean) => {
   };
 };
 
+/* a browser shortcut (zoom, back, reload), not one of ours */
+const withModifier = (e: KeyboardEvent) => e.metaKey || e.ctrlKey || e.altKey;
+
 /* ── the darkroom, behind the bench camera's lens ── */
 const TILTS = [-1.6, 0.9, -0.6, 1.3, -1.1];
 
@@ -581,6 +601,7 @@ const Darkroom: React.FC<{ developing: boolean; colour: boolean; dot: number; na
       line.scrollLeft += e.deltaMode === 1 ? d * 32 : d;
     };
     const onKey = (e: KeyboardEvent) => {
+      if (withModifier(e)) return;
       const step = line.clientWidth / 3;
       if (e.key === 'ArrowRight' || e.key === 'ArrowDown') line.scrollBy({ left: step, behavior: 'smooth' });
       else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') line.scrollBy({ left: -step, behavior: 'smooth' });
@@ -767,6 +788,8 @@ const DitherPiano: React.FC = () => {
   const [phase, setPhase] = useState<Phase>('home');
   /* bumps when the live thoughts and notebook entries arrive from the store (liveContent.ts) */
   const contentVersion = useContentVersion();
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
   const [active, setActive] = useState<PartId | null>(null);
   const [hover, setHover] = useState<PartId | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -783,9 +806,14 @@ const DitherPiano: React.FC = () => {
       /* fine: it just won't be remembered */
     }
   }, [muted, sound]);
+  /* whether they last used the keyboard, so closing a section can hand the focus back to its label */
+  const byKeyboard = useRef(false);
   /* audio may only start from a click, tap or key press */
   useEffect(() => {
-    const wake = () => sound.unlock();
+    const wake = (e: Event) => {
+      byKeyboard.current = e.type === 'keydown';
+      sound.unlock();
+    };
     window.addEventListener('pointerdown', wake, true);
     window.addEventListener('keydown', wake, true);
     return () => {
@@ -856,7 +884,6 @@ const DitherPiano: React.FC = () => {
   roomRef.current = room;
   const activeRef = useRef(active);
   activeRef.current = active;
-  const pushedRoom = useRef(false);
   const camTagRef = useRef<HTMLButtonElement>(null);
   const camLineRef = useRef<SVGLineElement>(null);
   const camDotRef = useRef<SVGRectElement>(null);
@@ -885,7 +912,7 @@ const DitherPiano: React.FC = () => {
      revealing: the page is coming up over the desk's; swapping: the page is going, for another; closing: going
      back to the desk */
   type SheetState = 'opening' | 'revealing' | 'open' | 'swapping' | 'closing';
-  const [sheet, setSheet] = useState<{ index: number; state: SheetState } | null>(null);
+  const [sheet, setSheet] = useState<{ thought: Thought; state: SheetState } | null>(null);
   const sheetRef = useRef(sheet);
   sheetRef.current = sheet;
   const sheetPageRef = useRef<HTMLDivElement>(null);
@@ -939,8 +966,8 @@ const DitherPiano: React.FC = () => {
     if (concert) noteVisit('concert mode');
   }, [concert]);
   useEffect(() => {
-    if (sheet) noteVisit(`read “${THOUGHTS[sheet.index]?.title ?? sheet.index}”`);
-  }, [sheet?.index]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (sheet) noteVisit(`read “${sheet.thought.title}”`);
+  }, [sheet?.thought]); // eslint-disable-line react-hooks/exhaustive-deps
   const listOpenRef = useRef(listOpen);
   listOpenRef.current = listOpen;
   const unlockTimer = useRef<number | null>(null);
@@ -1365,6 +1392,7 @@ const DitherPiano: React.FC = () => {
   useEffect(() => {
     if (!concert) return undefined;
     const onKey = (e: KeyboardEvent) => {
+      if (withModifier(e)) return;
       e.preventDefault();
       leaveConcert();
     };
@@ -1400,10 +1428,7 @@ const DitherPiano: React.FC = () => {
     const scene = sceneRef.current;
     if (!scene || roomRef.current !== 'closed') return;
     setCamHover(false);
-    if (window.location.hash !== '#gallery') {
-      window.history.pushState(null, '', '#gallery');
-      pushedRoom.current = true;
-    }
+    if (window.location.hash !== '#gallery') stepIn('#gallery');
     setRoom('entering');
     scene.flyIntoLens(() => {
       scene.setHidden(true);
@@ -1413,7 +1438,6 @@ const DitherPiano: React.FC = () => {
 
   const leaveRoom = useCallback(() => {
     if (roomRef.current !== 'open') return;
-    pushedRoom.current = false;
     setRoom('leaving');
     window.setTimeout(
       () => {
@@ -1426,14 +1450,8 @@ const DitherPiano: React.FC = () => {
     );
   }, []);
 
-  /* stepping out goes back through history when we came in through it, so the back button stays honest */
   const requestLeaveRoom = useCallback(() => {
-    if (roomRef.current !== 'open') return;
-    if (pushedRoom.current && window.location.hash === '#gallery') window.history.back();
-    else {
-      window.history.replaceState(null, '', '#off');
-      leaveRoom();
-    }
+    if (roomRef.current === 'open') stepOut('#off', leaveRoom);
   }, [leaveRoom]);
 
   useEffect(() => {
@@ -1560,7 +1578,7 @@ const DitherPiano: React.FC = () => {
       setActive(id);
       setPhase('flying');
       const h = window.location.hash;
-      if (h !== `#${id}` && !h.startsWith(`#${id}/`)) window.history.pushState(null, '', `#${id}`);
+      if (h !== `#${id}` && !h.startsWith(`#${id}/`)) stepIn(`#${id}`);
       sceneRef.current?.flyTo(id, () => setPhase('open'));
     },
     [hoverPart],
@@ -1579,7 +1597,6 @@ const DitherPiano: React.FC = () => {
       setBookState('closed');
     }
     setPhase('closing');
-    if (window.location.hash) window.history.pushState(null, '', window.location.pathname);
     sceneRef.current?.flyTo(null, () => {
       if (!STILL) {
         labelsIn.current = performance.now();
@@ -1587,8 +1604,17 @@ const DitherPiano: React.FC = () => {
       }
       setPhase('home');
       setActive(null);
+      if (byKeyboard.current) labelRefs.current[active]?.focus({ preventScroll: true });
     });
   }, [active]);
+  const requestClose = useCallback(() => {
+    if (activeRef.current && phaseRef.current !== 'closing') stepOut('', close);
+  }, [close]);
+
+  /* a keyboard or a screen reader follows into the section, to read on from its top */
+  useEffect(() => {
+    if (phase === 'open') readingRef.current?.focus({ preventScroll: true });
+  }, [phase, active]);
 
   /* once the arrival has settled (the intro done and the labels drawn), the meadow starts building in idle moments,
      so it's ready long before anyone finds the dandelion */
@@ -1671,23 +1697,23 @@ const DitherPiano: React.FC = () => {
     fadeList(!away);
   }, [narrow, active, bookState, fadeList]);
   const openThought = useCallback(
-    (index: number) => {
+    (thought: Thought) => {
       const scene = sceneRef.current;
       const cur = sheetRef.current;
-      if (!scene || !readable(THOUGHTS[index])) return;
-      const address = `#thoughts/${slugOf(THOUGHTS[index])}`;
+      if (!scene || !readable(thought)) return;
+      const address = thoughtHash(thought);
       if (cur) {
         /* another one (by its address, going back and forward): this page goes back into the dots, the next comes up */
-        if (cur.state !== 'open' || cur.index === index) return;
-        if (window.location.hash !== address) window.history.replaceState(null, '', address);
-        setSheet({ index: cur.index, state: 'swapping' });
+        if (cur.state !== 'open' || thoughtHash(cur.thought) === address) return;
+        setSheet({ thought: cur.thought, state: 'swapping' });
         const page = sheetPageRef.current;
         if (!page) return;
-        hideSheet(page, colourNow.current, STILL).then(() => setSheet({ index, state: 'revealing' }));
+        hideSheet(page, colourNow.current, STILL).then(() => setSheet({ thought, state: 'revealing' }));
         return;
       }
-      if (window.location.hash !== address) window.history.pushState(null, '', address);
-      setSheet({ index, state: 'opening' });
+      if (window.location.hash !== address) stepIn(address);
+      readFrom.current = document.activeElement as HTMLElement | null;
+      setSheet({ thought, state: 'opening' });
       fadeList(false);
       scene.openSheet(() => setSheet((s) => (s && s.state === 'opening' ? { ...s, state: 'revealing' } : s)));
     },
@@ -1698,12 +1724,24 @@ const DitherPiano: React.FC = () => {
     const page = sheetPageRef.current;
     if (!cur || cur.state !== 'open' || !page) return;
     setSheet({ ...cur, state: 'closing' });
-    if (window.location.hash.startsWith('#thoughts/')) window.history.pushState(null, '', '#thoughts');
     hideSheet(page, colourNow.current, STILL).then(() => {
       fadeList(true);
       sceneRef.current?.closeSheet(() => setSheet((s) => (s && s.state === 'closing' ? null : s)));
     });
   }, [fadeList]);
+  const requestCloseThought = useCallback(() => {
+    if (sheetRef.current?.state === 'open') stepOut('#thoughts', closeThought);
+  }, [closeThought]);
+  /* the list is out of reach as well as out of sight while the page (or, on a phone, the notebook) has the screen,
+     and the focus goes back to where it was in it afterwards */
+  const readFrom = useRef<HTMLElement | null>(null);
+  const listHidden = phase !== 'open' || !!sheet || (narrow && active === 'off' && bookState !== 'closed');
+  useLayoutEffect(() => {
+    if (readingRef.current) readingRef.current.inert = listHidden;
+    if (listHidden || !readFrom.current) return;
+    readFrom.current.focus({ preventScroll: true });
+    readFrom.current = null;
+  }, [listHidden]);
   /* the page comes up once the camera's on it (or once the last one's gone, swapping) */
   useLayoutEffect(() => {
     if (!sheet || sheet.state !== 'revealing') return undefined;
@@ -1722,14 +1760,13 @@ const DitherPiano: React.FC = () => {
   /* arriving at a thought's own address: once the section's open, read it */
   useEffect(() => {
     if (phase !== 'open' || active !== 'thoughts' || sheetRef.current) return;
-    const m = window.location.hash.match(/^#thoughts\/(.+)$/);
-    if (!m) return;
-    const i = thoughtAt(decodeURIComponent(m[1]));
-    if (i >= 0) openThought(i);
+    const thought = thoughtInHash();
+    if (thought) openThought(thought);
   }, [phase, active, openThought, contentVersion]);
 
   useEffect(() => {
     const onPop = () => {
+      steppingOut = false;
       if (window.location.hash === '#gallery') {
         if (roomRef.current === 'closed' && activeRef.current === 'off') openRoom();
         return;
@@ -1738,13 +1775,12 @@ const DitherPiano: React.FC = () => {
         leaveRoom();
         return;
       }
-      const thought = window.location.hash.match(/^#thoughts\/(.+)$/);
+      const thought = thoughtInHash();
       if (thought && activeRef.current === 'thoughts') {
-        const i = thoughtAt(decodeURIComponent(thought[1]));
-        if (i >= 0) openThought(i);
+        openThought(thought);
         return;
       }
-      if (sheetRef.current && window.location.hash === '#thoughts') {
+      if (sheetRef.current && fromHash() === 'thoughts') {
         closeThought();
         return;
       }
@@ -1753,13 +1789,14 @@ const DitherPiano: React.FC = () => {
       else close();
     };
     const onKey = (e: KeyboardEvent) => {
+      if (withModifier(e)) return;
       if (e.key === 'Escape' && listOpenRef.current) {
         setListOpen(false);
         return;
       }
       if (sheetRef.current) {
         /* reading: Esc puts it back on the desk; everything else is left to the page (arrows scroll it) */
-        if (e.key === 'Escape') closeThought();
+        if (e.key === 'Escape') requestCloseThought();
         return;
       }
       if (pigRef.current) {
@@ -1773,15 +1810,16 @@ const DitherPiano: React.FC = () => {
       if (e.key === 'Escape') {
         if (roomRef.current === 'open') requestLeaveRoom();
         else if (bookStateRef.current === 'open') closeBook();
-        else if (roomRef.current === 'closed' && bookStateRef.current === 'closed') close();
+        else if (roomRef.current === 'closed' && bookStateRef.current === 'closed') requestClose();
       }
       if (bookStateRef.current === 'open' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
         turnTo(viewRef.current + (e.key === 'ArrowRight' ? 1 : -1));
         e.preventDefault();
         return;
       }
+      /* the rest turn and zoom the piano, on the overview; in a section the arrows scroll the words */
       const scene = sceneRef.current;
-      if (!scene || (e.target as HTMLElement)?.closest?.('input, textarea')) return;
+      if (!scene || activeRef.current) return;
       if (e.key === 'ArrowLeft') scene.orbitBy(0.18, 0);
       else if (e.key === 'ArrowRight') scene.orbitBy(-0.18, 0);
       else if (e.key === 'ArrowUp') scene.orbitBy(0, -0.1);
@@ -1797,7 +1835,7 @@ const DitherPiano: React.FC = () => {
       window.removeEventListener('popstate', onPop);
       window.removeEventListener('keydown', onKey);
     };
-  }, [open, close, openRoom, leaveRoom, requestLeaveRoom, closeBook, turnTo, openThought, closeThought, closePig]);
+  }, [open, close, openRoom, leaveRoom, requestLeaveRoom, closeBook, turnTo, openThought, closeThought, requestCloseThought, requestClose, closePig]);
 
   /* wheel and trackpad-pinch zoom; needs a non-passive listener so the browser doesn't zoom the page */
   useEffect(() => {
@@ -1924,7 +1962,7 @@ const DitherPiano: React.FC = () => {
       if (room !== 'closed') return;
       /* reading a thought: clicking anywhere off the page puts it back */
       if (sheet) {
-        closeThought();
+        requestCloseThought();
         return;
       }
       if (active === 'off' && bookState !== 'closed') {
@@ -1934,7 +1972,7 @@ const DitherPiano: React.FC = () => {
       const hit = sceneRef.current?.pick(e.clientX, e.clientY);
       if (active === 'off' && hit?.camera) openRoom();
       else if (active === 'off' && hit?.book) goTo(0);
-      else close();
+      else requestClose();
       return;
     }
     if (phase !== 'home') return;
@@ -1985,6 +2023,8 @@ const DitherPiano: React.FC = () => {
   }
   const section = active ? byId[active] : null;
   const song = songById(songId);
+  /* the thought on the page, as it reads now (the live list can arrive, or change its order, while it's open) */
+  const reading = sheet && (THOUGHTS.find((t) => readable(t) && thoughtHash(t) === thoughtHash(sheet.thought)) ?? sheet.thought);
 
   return (
     <BookContext.Provider value={bookCtx}>
@@ -2286,7 +2326,7 @@ const DitherPiano: React.FC = () => {
 
       {/* reading a thought: the way back to the list, in the corner (the section's own button is under the page) */}
       {sheet?.state === 'open' && (
-        <button type="button" className="read-back is-corner" onClick={closeThought}>
+        <button type="button" className="read-back is-corner" onClick={requestCloseThought}>
           ← back
         </button>
       )}
@@ -2295,7 +2335,7 @@ const DitherPiano: React.FC = () => {
         <SheetPage
           dot={narrow ? 1.5 : 1.75}
           ref={sheetPageRef}
-          thought={sheet ? THOUGHTS[sheet.index] : null}
+          thought={reading}
           shown={!!sheet && sheet.state !== 'opening'}
           colour={colour}
         />
@@ -2303,13 +2343,14 @@ const DitherPiano: React.FC = () => {
 
       <article
         ref={readingRef}
+        tabIndex={-1}
         className={`reading${shown ? ' is-shown' : ''}`}
         aria-hidden={!shown || !!sheet}
         aria-labelledby="read-title"
       >
         {active && section && (
           <div className="read-inner" key={active}>
-            <button type="button" className="read-back" onClick={close}>
+            <button type="button" className="read-back" onClick={requestClose}>
               ← back
             </button>
             <p className="read-fig">

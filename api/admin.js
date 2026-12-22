@@ -8,6 +8,7 @@
 
      { action: 'login', password }            → { token }
    and with the header  Authorization: Bearer <token>:
+     { action: 'content' }                    → { thoughts, offKeys }: what's published, hidden thoughts and all
      { action: 'save', kind, items }          → { ok, at, rev }   kind: 'thoughts' | 'offKeys'
      { action: 'drafts' }                     → { thoughts, offKeys }: each { rev, at, base, items } or null
      { action: 'draft', kind, rev, base, items }  → { rev, at }, or 409 { draft } if another device got there first
@@ -117,6 +118,11 @@ module.exports = async (req, res) => {
         summary: visits.length ? summaryOf(visits) : [],
         visits: visits.map((v) => ({ ...linesOf(v), at: v.at, before: v.before || 0 })).reverse(),
       });
+    }
+
+    if (body.action === 'content') {
+      const raw = await redis('MGET', ...KINDS.map(contentKey));
+      return res.status(200).json(Object.fromEntries(KINDS.map((k, i) => [k, parse(raw[i])])));
     }
 
     if (body.action === 'drafts') {

@@ -1,4 +1,58 @@
-@import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Mrs+Saint+Delafield&display=swap');
+/* Geist, Geist Mono and the lid's signature hand (SIL Open Font License, see src/fonts/OFL-*.txt), as Google Fonts
+   serves them. They live here because a stylesheet on another server holds up the whole page until it answers */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url('../fonts/geist.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url('../fonts/geist-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: swap;
+  src: url('../fonts/geist-mono.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: swap;
+  src: url('../fonts/geist-mono-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: swap;
+  src: url('../fonts/geist-mono-symbols.woff2') format('woff2');
+  unicode-range: U+2000-2001, U+2004-2008, U+200A, U+23B8-23BD, U+2500-259F;
+}
+
+@font-face {
+  font-family: 'Mrs Saint Delafield';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../fonts/mrs-saint-delafield.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 /* Redaction (Jeremy Mickel / MCKL, SIL Open Font License, see src/fonts/OFL-redaction.txt): a serif that also comes in
    pixelated cuts. The labels and titles are set in Redaction 20, broken up like the dots; in colour they're set in
@@ -371,6 +425,7 @@ body {
   transform: translateY(-50%);
   visibility: hidden;
   scrollbar-width: none;
+  outline: none; /* it takes the focus when a section opens, but isn't something to press */
 }
 
 .reading::-webkit-scrollbar { display: none; }
@@ -527,17 +582,6 @@ body {
 .folds button:disabled b { text-decoration: none; }
 .folds button:disabled .fold-mark { font-size: 11px; }
 
-.fold-body {
-  padding: 0 0 14px 100px;
-  font-size: 14px;
-  line-height: 1.7;
-  clip-path: inset(0 100% 0 0);
-  animation: wipe-in 200ms steps(6) forwards;
-}
-
-.fold-body p { margin: 0 0 10px; max-width: 46ch; }
-
-
 .read-links { margin: 14px 0 0; padding: 0; list-style: none; }
 
 .read-links a {
@@ -561,7 +605,6 @@ body {
 .darkroom:not(.is-shown) > header { visibility: hidden; }
 
 @keyframes switch-on { to { opacity: 1; } }
-@keyframes wipe-in { to { clip-path: inset(0 0 0 0); } }
 
 /* ── the bench camera: its own label on the close-up, and the way into the darkroom ── */
 .cam-callout { position: fixed; inset: 0; z-index: 25; pointer-events: none; opacity: 0; visibility: hidden; }
@@ -887,6 +930,7 @@ body {
 
 /* the list beside it is the contents page */
 .toc button { grid-template-columns: 1fr auto; }
+.toc.is-dated button { grid-template-columns: 88px 1fr auto; }
 .toc .fold-mark { font-family: var(--mono); font-size: 11px; opacity: 0.7; }
 .toc li.is-open b { text-decoration: underline; text-underline-offset: 4px; }
 .toc li.is-open .fold-mark { opacity: 1; }
@@ -1088,7 +1132,6 @@ body {
 
 .is-narrow .read-title { font-size: 40px; margin-bottom: 14px; }
 .is-narrow .read-links a { font-size: 26px; }
-.is-narrow .fold-body { padding-left: 0; }
 .is-narrow .glyph { font-size: 48px; }
 .is-narrow .glyphs { margin: 4px 0 12px; }
 .is-narrow .glyphs li { padding: 10px 0; }
@@ -1096,7 +1139,6 @@ body {
 .is-narrow .glyphs li { grid-template-columns: 64px 1fr; }
 
 @media (prefers-reduced-motion: reduce) {
-  .fold-body { animation: none; clip-path: none; }
   .iris { display: none; }
 
   .is-shown .print.is-seen { animation: none; }
